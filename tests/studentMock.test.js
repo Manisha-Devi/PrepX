@@ -7,12 +7,14 @@ test("mock deadline, section locks, isolation and idempotent scoring",async()=>{
  let data=Object.fromEntries(["users","sessions","settings","quizHistory","questionProgress","bookmarks","wrongQuestions","revision","activeExams","dailyActivity","sync"].map(k=>[k,{}]));
  const db={read:async()=>structuredClone(data),transact:async fn=>{const draft=structuredClone(data);const result=await fn(draft);data=draft;return result;}};
  const lookupQuestions=async(ids,images=false)=>{const questions=ids.map(questionId=>({questionId,options:["A","B"],answer:0,question:"Test",subject:"Math",topic:"Numbers",level:0}));return images?{questions,fileImageMap:{}}:questions;};
- const app=express();app.use(express.json());app.use("/auth",createStudentAuthRouter(db,{lookupQuestions}));
+ const app=express();app.set("trust proxy","loopback"); // Local test-only proxy simulates independent clients.
+ app.use(express.json());app.use("/auth",createStudentAuthRouter(db,{lookupQuestions}));
  const server=app.listen(0,"127.0.0.1");await once(server,"listening");
  const base="http://127.0.0.1:"+server.address().port+"/auth/";
- const request=(path,body,token)=>fetch(base+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const request=(path,body,token,clientIp)=>fetch(base+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(clientIp?{"X-Forwarded-For":clientIp}:{}),...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  try{
-  const register=async email=>{const r=await request("register",{name:"Student",email,password:"long-test-password"});assert.equal(r.status,201);return r.json();};
+  let client=0;
+  const register=async email=>{const r=await request("register",{name:"Student",email,password:"long-test-password"},undefined,"192.0.2."+(++client));assert.equal(r.status,201);return r.json();};
   const a=await register("a@example.com"),b=await register("b@example.com");
   const config={questionIds:["q1","q2"],optionOrders:[[0,1],[0,1]],duration:2,marks:1,penalty:.25,pattern:"Custom",review:true,sections:[{count:1,minutes:1},{count:1,minutes:1}]};
   assert.equal((await request("mock-start",{...config,sections:[{count:2,minutes:1}]},a.token)).status,400);

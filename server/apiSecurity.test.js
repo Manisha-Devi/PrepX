@@ -84,3 +84,15 @@ test("admin route throttles invalid credentials without disabling guest reads",a
   assert.equal((await fetch(base+"/api/question-bank")).status,200);
  });
 });
+
+test("account login limit applies across independent client IPs",async()=>{
+ const db={read:async()=>({users:{},sessions:{}})};
+ const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use("/auth",createStudentAuthRouter(db));
+ await listen(app,async base=>{
+  for(let i=1;i<=11;i++){
+   const response=await fetch(base+"/auth/"+(i===11?"LOGIN/":"login"),{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"192.0.2."+i},body:JSON.stringify({email:"account@example.test",password:"invalid-password"})});
+   assert.equal(response.status,i<=10?401:429);
+   if(i===11)assert.ok(response.headers.get("retry-after"));
+  }
+ });
+});
