@@ -4,8 +4,9 @@ import fs from "node:fs/promises";
 const browser=await chromium.launch({headless:true});
 const now=Date.now(),qid="visual-test-q1";
 const question={questionId:qid,question:"Which number is even?",options:["1","2","3","5"],answer:1,subject:"Mathematics",section:"Math",topic:"Numbers",level:0,explanation:"2 is divisible by 2."};
-const result={attemptId:"visual-attempt",mode:"practice",completedAt:now,total:10,answered:9,correct:6,wrong:3,skipped:1,accuracy:66.67,scorePercent:60,scoreVerified:true,breakdown:[{subject:"Mathematics",topic:"Numbers",total:10,correct:6,wrong:3,skipped:1}],difficulty:[{level:"Easy",total:10,correct:6,wrong:3,skipped:1}]};
-const mock={attemptId:"visual-mock",mode:"mock",questionIds:[qid],answers:[null],reviewFlags:[false],updatedAt:now,deadline:now+1200000};
+const quizSettings={practiceMode:true,quizTime:10,retryMode:false,enableDrawing:false,shuffleAnswerOptions:true};
+const result={attemptId:"visual-attempt",mode:"practice",quizSettings,completedAt:now,total:10,answered:9,correct:6,wrong:3,skipped:1,accuracy:66.67,scorePercent:60,scoreVerified:true,breakdown:[{subject:"Mathematics",topic:"Numbers",total:10,correct:6,wrong:3,skipped:1}],difficulty:[{level:"Easy",total:10,correct:6,wrong:3,skipped:1}]};
+const mock={attemptId:"visual-mock",mode:"mock",questionIds:[qid],answers:[null],reviewFlags:[false],updatedAt:now,deadline:now+1200000,pausedAt:now,remainingMs:1200000};
 const user={id:"visual-user",name:"Sample Student",email:"student@example.test",verified:true};
 const settings=dark=>({practice:true,drawing:false,shuffle:true,retry:false,dark,bold:false});
 const study={history:[result],activeExams:[mock],bookmarks:[],wrongQuestions:[]};
@@ -16,6 +17,7 @@ try{
   const context=await browser.newContext({viewport:{width,height},colorScheme:dark?"dark":"light"});
   const progressRequests=[];
   let savedPractice=null,completedPractice=null;
+  let loginRequests=0;
   await context.route("**/api/**",async route=>{
    const url=new URL(route.request().url()),path=url.pathname;
    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
@@ -27,11 +29,16 @@ try{
    if(path==="/api/auth/complete-practice"){
     const body=route.request().postDataJSON();
     assert.equal(body.attemptId,savedPractice?.attemptId);assert.equal(body.version,savedPractice?.version);
-    completedPractice={...result,attemptId:body.attemptId,questionIds:savedPractice.questionIds,answers:savedPractice.answers,total:1,answered:1,completedAt:Date.now()};
+    completedPractice={...result,attemptId:body.attemptId,questionIds:savedPractice.questionIds,answers:savedPractice.answers,optionOrders:savedPractice.optionOrders,quizSettings:savedPractice.quizSettings,total:1,answered:1,completedAt:Date.now()};
     savedPractice=null;
     return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({record:completedPractice})});
    }
+   if(path==="/api/auth/login"){
+    const body=route.request().postDataJSON();
+    assert.equal(body.email,user.email);assert.equal(body.password,"visual-test-password");loginRequests++;
+   }
    const responses={
+    "/api/auth/mock-pause-incomplete":{activeExams:[mock]},
     "/api/auth/login":{user,token:"visual-smoke-token"},"/api/auth/me":{user},"/api/auth/settings":{settings:settings(dark)},"/api/auth/devices":{devices:[]},
     "/api/auth/study":{...study,history:[...study.history,...(completedPractice?[completedPractice]:[])],activeExams:[...study.activeExams,...(savedPractice?[savedPractice]:[])]},"/api/auth/revision":{items:[{questionId:qid,stage:1,status:"due",calendarStatus:"today",dueAt:now-1000,question}],counts:{today:1,overdue:0,upcoming:0,completed:0}},
     "/api/auth/bookmarks":{total:1,items:[{questionId:qid,question,savedAt:now}]},
@@ -62,11 +69,14 @@ try{
   assert.equal(progressRequests.length,0);
   // Login and verify the exact same three-level metadata hierarchy in Student Home.
   await page.goto("http://127.0.0.1:4173/login");
-  await page.getByLabel("Email",{exact:true}).fill(user.email);
-  await page.locator("input[type=password]").fill("visual-test-password");
-  await page.getByRole("button",{name:"Login",exact:true}).click();
+  const loginForm=page.locator("form.vn-auth-form");
+  await loginForm.getByLabel("Email Address",{exact:true}).fill(user.email);
+  await loginForm.getByLabel("Password",{exact:true}).fill("visual-test-password");
+  await loginForm.getByRole("button",{name:"Sign In",exact:true}).click();
   await page.waitForURL("http://127.0.0.1:4173/");
   await page.getByText("Welcome, Sample Student",{exact:true}).waitFor();
+  assert.equal(loginRequests,1,"Login must call the account API once");
+  assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),1,"Logged-in home must show account navigation");
   assert.equal(await page.locator(".vn-exam-panel").count(),0);
   const folders=page.locator(".vn-home-folder-button");
   await folders.first().waitFor({state:"visible"});
@@ -95,21 +105,46 @@ try{
   await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
   await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
-  await page.waitForURL("**/exam");await sync;
-  await page.getByLabel("Option B",{exact:true}).click();
+  await page.waitForURL("**/exam");const firstProgress=(await sync).postDataJSON();
+  const correctIndex=firstProgress.optionOrders[0].indexOf(question.answer);
+  assert.ok(correctIndex>=0,"Shuffled options must preserve the canonical answer");
+  await page.getByLabel("Option "+String.fromCharCode(65+correctIndex),{exact:true}).click();
   await page.locator("button.submit").click();
   await page.locator(".submit-modal-btn.confirm-btn").click();
   await page.waitForURL("**/result");
   assert.ok(completedPractice,"Account quiz completion must reach the mock cloud API");
-  assert.deepEqual(completedPractice.answers,[1]);
+  assert.deepEqual(completedPractice.answers,[correctIndex]);
+  assert.equal(completedPractice.optionOrders[0][completedPractice.answers[0]],question.answer);
   for(const [path,selector,expected] of [
-   ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test",".vn-patterns","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
+   ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
   ]){
+   console.log(`Checking ${device} ${dark?"dark":"light"} ${path}`);
    await page.goto("http://127.0.0.1:4173"+path);
    await page.locator(selector).first().waitFor({state:"visible",timeout:15000});
    assert.ok((await page.locator(selector).first().innerText()).includes(expected),path+" missing "+expected);
    if(dark&&["/login","/signup"].includes(path))await page.getByRole("button",{name:"Toggle theme"}).click();
-   if(path==="/mock-test"){await page.getByRole("button",{name:"Next"}).click();await page.locator(".vn-toggle-list").waitFor();await page.getByRole("button",{name:"Next"}).click();await page.locator(".vn-mock-section").waitFor();}
+   if(path==="/mock-test"){
+    const next=page.getByRole("button",{name:"Next",exact:true});
+    await page.getByRole("button",{name:/Edit Questions:/}).click();
+    await page.getByRole("spinbutton",{name:"Questions",exact:true}).fill("1");
+    await page.getByRole("button",{name:"Save",exact:true}).click();
+    await next.click();
+    await page.getByRole("heading",{name:"Subjects",exact:true}).waitFor();
+    assert.ok(await next.isDisabled(),"Mock setup must require topic selection");
+    await page.getByRole("button",{name:"Expand All",exact:true}).click();
+    await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
+    await next.click();
+    await page.getByRole("heading",{name:"Finish",exact:true}).waitFor();
+    await page.locator(".section-card").first().waitFor({state:"visible"});
+    const start=page.getByRole("button",{name:"Start Mock",exact:true});
+    assert.ok(await start.isDisabled(),"Mock setup must require exact question count");
+    await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
+    assert.ok(await start.isEnabled(),"Valid mock setup must allow start");
+    await page.getByRole("button",{name:/Sectional Timer/}).click();
+    await page.locator(".vn-mock-timer-panel").waitFor({state:"visible"});
+    assert.ok((await page.locator(".vn-mock-timer-name").innerText()).includes("Mathematics"));
+    await page.getByRole("button",{name:/Sectional Timer/}).click();
+   }
    const nav=page.getByRole("navigation",{name:"Student navigation"});
    if(!["/login","/signup"].includes(path)){
     assert.equal(await nav.count(),1,path+" must have exactly one bottom bar");
@@ -135,6 +170,7 @@ try{
    await page.screenshot({path:"visual-smoke/"+device+"-"+(dark?"dark":"light")+"-"+path.slice(1)+".png",fullPage:true});
   }
   assert.deepEqual(errors,[],device+" page errors");
+  console.log(`Passed ${device} ${dark?"dark":"light"} guest, login, quiz and page checks`);
   await context.close();
  }
 }finally{await browser.close();}
