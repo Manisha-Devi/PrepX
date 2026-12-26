@@ -233,16 +233,24 @@ function resumeMockClock(p,now){
  delete p.pausedAt;delete p.remainingMs;p.updatedAt=now;p.version++;
  return true;
 }
+  // Keep independent quiz creations separate, but link every retake to its original quiz.
+  const quizRoot=(data,id,retakeOf,attemptId,questionIds,mode)=>{
+    if(!retakeOf)return attemptId;
+    const parent=data.quizHistory[id]?.[retakeOf];
+    if(!parent||parent.mode!==mode||JSON.stringify(parent.questionIds)!==JSON.stringify(questionIds))return null;
+    return parent.quizId||parent.attemptId;
+  };
   const finishMock=(data,id,p,now)=>{
     const correct=p.answers.filter((a,i)=>a!==null&&a===p.answerKey[i]).length,answered=p.answers.filter(a=>a!==null).length,wrong=answered-correct,total=p.questionIds.length;
     const marks=Number((correct*p.mock.marks-wrong*p.mock.penalty).toFixed(2)),maxMarks=Number((total*p.mock.marks).toFixed(2));
-    const record={attemptId:p.attemptId,mode:"mock",questionIds:p.questionIds,optionOrders:p.optionOrders,answers:p.answers,canonicalAnswers:p.answers.map((a,i)=>a===null?null:p.optionOrders[i][a]),total,answered,correct,wrong,skipped:total-answered,marks,maxMarks,accuracy:answered?Math.round(correct/answered*10000)/100:0,scorePercent:Math.round(marks/maxMarks*10000)/100,scoreVerified:true,mock:p.mock,startedAt:p.startedAt,completedAt:Math.min(now,p.deadline),durationSeconds:Math.max(0,Math.round((Math.min(now,p.deadline)-p.startedAt)/1000))};
+    const record={attemptId:p.attemptId,quizId:p.quizId||p.attemptId,mode:"mock",questionIds:p.questionIds,optionOrders:p.optionOrders,answers:p.answers,canonicalAnswers:p.answers.map((a,i)=>a===null?null:p.optionOrders[i][a]),total,answered,correct,wrong,skipped:total-answered,marks,maxMarks,accuracy:answered?Math.round(correct/answered*10000)/100:0,scorePercent:Math.round(marks/maxMarks*10000)/100,scoreVerified:true,mock:p.mock,startedAt:p.startedAt,completedAt:Math.min(now,p.deadline),durationSeconds:Math.max(0,Math.round((Math.min(now,p.deadline)-p.startedAt)/1000))};
     if(Array.isArray(p.questionMeta)&&p.questionMeta.length===p.answers.length)Object.assign(record,summarizeQuestions(p.questionMeta,p.answers,p.answerKey));
     (data.quizHistory[id]??={})[p.attemptId]=record;delete data.activeExams[id][p.attemptId];return record;
   };
   const publicMock=p=>{const {answerKey,...rest}=p;return rest;};
   router.post("/mock-start",async(req,res)=>{
-    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming}=req.body||{};
+    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf}=req.body||{};
+    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(!Array.isArray(questionIds)||!questionIds.length||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId)||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!Number.isInteger(duration)||duration<1||duration>300||!Number.isFinite(marks)||marks<=0||marks*questionIds.length<.5-1e-9||marks*questionIds.length>2000+1e-9||!Number.isFinite(penalty)||penalty<0||penalty>10||typeof pattern!=="string"||pattern.length>100||typeof review!=="boolean")return fail(res,400,"Invalid mock configuration.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const questions=await lookupQuestions(questionIds);
@@ -257,8 +265,10 @@ function resumeMockClock(p,now){
       const id=req.student.id,records=data.activeExams[id]??={},now=Date.now();
       for(const p of Object.values(records))if(mockExpired(p,now))finishMock(data,id,p,now);
       if(Object.keys(records).length>=50)return null;
-      const attemptId=randomUUID(),mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
-      return records[attemptId]={attemptId,mode:"mock",questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
+      const attemptId=randomUUID(),quizId=quizRoot(data,id,retakeOf,attemptId,questionIds,"mock");
+      if(!quizId)return null;
+      const mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
+      return records[attemptId]={attemptId,quizId,mode:"mock",questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
     });
     if(!progress)return fail(res,409,"Attempt limit reached.");
     res.json({progress:publicMock(progress),serverNow:Date.now()});
@@ -372,7 +382,8 @@ function resumeMockClock(p,now){
     res.json({activeExams,serverNow:Date.now()});
   });
   router.post("/practice-progress",async(req,res)=>{
-    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings}=req.body||{};
+    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf}=req.body||{};
+    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
     const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions}:null;
     if(!validId(attemptId)||!Array.isArray(questionIds)||questionIds.length<1||questionIds.length>500||!questionIds.every(validQuestionId)||new Set(questionIds).size!==questionIds.length||!Array.isArray(answers)||answers.length!==questionIds.length||!answers.every(a=>a===null||(Number.isInteger(a)&&a>=0&&a<20))||!Number.isInteger(currentIndex)||currentIndex<0||currentIndex>=questionIds.length||!Number.isSafeInteger(version)||version<0) return fail(res,400,"Invalid practice progress.");
@@ -384,11 +395,13 @@ function resumeMockClock(p,now){
       if(data.quizHistory[id]?.[attemptId]) return null;
       const previous=records[attemptId];
       if(previous?.mode==="mock")return null;
+      const quizId=previous?.quizId||quizRoot(data,id,retakeOf,attemptId,questionIds,"practice");
+      if(!quizId||(previous&&retakeOf&&quizRoot(data,id,retakeOf,attemptId,questionIds,"practice")!==quizId))return null;
       if(previous?.quizSettings&&config&&JSON.stringify(previous.quizSettings)!==JSON.stringify(config))return null;
       if((previous?.version??0)!==version || (previous&&JSON.stringify(previous.questionIds)!==JSON.stringify(questionIds))) return null;
       if(previous&&JSON.stringify(previous.optionOrders??null)!==JSON.stringify(optionOrders??null))return null;
       if(!previous&&Object.keys(records).length>=50) return null;
-      return records[attemptId]={attemptId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
+      return records[attemptId]={attemptId,quizId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
     });
     if(!result) return fail(res,409,"Progress conflict or limit reached.");
     res.json({progress:result});
@@ -401,7 +414,7 @@ function resumeMockClock(p,now){
       if(history[attemptId]) return history[attemptId];
       const progress=data.activeExams[id]?.[attemptId];
       if(!progress||progress.mode==="mock"||progress.version!==version) return null;
-      const record={attemptId,mode:"practice",...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
+      const record={attemptId,quizId:progress.quizId||attemptId,mode:"practice",...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
       if(lookupQuestions && progress.optionOrders && progress.canonicalAnswers){
         const questions=await lookupQuestions(progress.questionIds);
         if(questions.every((q,i)=>q&&q.options.length===progress.optionOrders[i].length&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<q.options.length)){
