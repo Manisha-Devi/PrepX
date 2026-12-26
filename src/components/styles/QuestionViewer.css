@@ -931,3 +931,6 @@
   .question-box .header-actions:has(.question-bookmark-control) { gap:4px; }
   .question-box .header-actions:has(.question-bookmark-control) > button { padding-inline:6px; }
 }
+
+/* Section timer beside the question range; only the active section counts down. */
+.question-box .section-nav-item-horizontal .section-nav-timer{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;white-space:nowrap;padding:4px 6px;border-radius:6px;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;background:#e2e8f0;color:#475569}.question-box .section-nav-timer svg{width:13px;height:13px;flex:0 0 13px}.question-box .section-nav-timer.active{background:#dcfce7;color:#166534}.question-box .section-nav-timer.locked{background:#fee2e2;color:#b91c1c}.dark-mode .question-box .section-nav-timer{background:#41434c;color:#cbd5e1}.dark-mode .question-box .section-nav-timer.active{background:#1d4034;color:#86efac}.dark-mode .question-box .section-nav-timer.locked{background:#49262c;color:#fca5a5}.question-box .section-nav-item-horizontal:disabled{cursor:not-allowed;opacity:.75}.question-box .option[aria-disabled=true]{cursor:not-allowed}.question-navigator .nav-dot:disabled{cursor:not-allowed;opacity:.55}

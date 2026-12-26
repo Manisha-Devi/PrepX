@@ -8,6 +8,7 @@ const QuestionNavigator = React.memo(function QuestionNavigator({
   answers,
   review,
   onJump,
+  isLocked=()=>false,
 }) {
   const [selectedTypes, setSelectedTypes] = React.useState([]);
 
@@ -88,9 +89,10 @@ const QuestionNavigator = React.memo(function QuestionNavigator({
           <button
             key={i}
             className={`nav-dot ${getStatus(i)}`}
+            disabled={isLocked(i)}
             onClick={() => onJump(i)}
             aria-label={`Question ${i + 1}`}
-            title={`Q${i + 1} - ${getStatus(i).replace("-", " ")}`}
+            title={`Q${i + 1} - ${getStatus(i).replace("-", " ")}${isLocked(i)?" (Locked)":""}`}
           >
             {i + 1}
           </button>

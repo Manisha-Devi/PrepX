@@ -11,6 +11,21 @@ import {createProgressSync,studentToken,sessionFingerprint,studyRequest,queuePra
 import '../styles/ExamPage.css';
 import { storeData, getData, openDb } from '../utils/indexedDB';
 
+// Mirror the server clock for display only; server remains authoritative.
+function projectMockClock(windows,clock,now){
+ if(!windows||!clock)return null;
+ const remaining=clock.remainingMs.slice();let active=clock.active,since=clock.since;
+ let elapsed=Math.max(0,now-since);
+ while(active>=0&&elapsed>=remaining[active]){
+  const used=remaining[active];remaining[active]=0;elapsed-=used;since+=used;
+  const from=active;active=-1;
+  for(let offset=1;offset<=windows.length;offset++){const i=(from+offset)%windows.length;if(remaining[i]>0){active=i;break;}}
+ }
+ if(active>=0)remaining[active]=Math.max(0,remaining[active]-elapsed);
+ return {active,remainingMs:remaining};
+}
+const sectionOf=(windows,index)=>windows?.findIndex(w=>index>=w.start&&index<w.end)??-1;
+const sameJson=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function ExamPage() {
   const navigate = useNavigate();
   const [isDarkMode, setIsDarkMode] = useState(false);
@@ -76,11 +91,14 @@ function ExamPage() {
   const cloudSync = useRef(null);
   const mockQueue=useRef(Promise.resolve());
   const mockVersion=useRef(0);
+  const switchPending=useRef(false), navigateQuestionRef=useRef(null), liveCurrent=useRef(0);
+  const [switching,setSwitching]=useState(false);
   const submitting = useRef(false);
   const pendingSyncTimer = useRef(null);
   const [syncStatus,setSyncStatus]=useState('');
   const [questions, setQuestions] = useState([]);
   const [current, setCurrent] = useState(0);
+  liveCurrent.current=current;
   const [review, setReview] = useState({});
   const [fiftyFiftyUsed, setFiftyFiftyUsed] = useState({});
   const [timeLeft, setTimeLeft] = useState(Infinity);
@@ -307,11 +325,33 @@ function ExamPage() {
     }) || sections[0];
   }, [current, sections]);
 
+  const mockNow=()=>Date.now()+(examMeta.mock?.serverOffset||0);
+  const currentClock=()=>projectMockClock(examMeta.mock?.windows,examMeta.mock?.sectionClock,mockNow());
+  const windowStatus=index=>{
+    const mock=examMeta.mock,w=mock?.windows?.[index];
+    if(!w)return null;
+    if(mock.sectionClock){
+      const clock=currentClock(),ms=clock?.remainingMs[index]||0;
+      return {seconds:Math.ceil(ms/1000),state:ms<=0?"locked":clock.active===index?"active":"waiting"};
+    }
+    const elapsed=Date.now()-examMeta.startedAt,start=w.from*60000,end=w.to*60000;
+    return {seconds:Math.max(0,Math.ceil((end-Math.max(start,elapsed))/1000)),state:elapsed>=end?"locked":elapsed>=start?"active":"waiting"};
+  };
+  const sectionTimers=examMeta.mock?.windows?sections.map(section=>{
+    const index=sectionOf(examMeta.mock.windows,section.startIndex),status=windowStatus(index);
+    return status?{...status,disabled:switching||status.state==="locked"||(!examMeta.mock.sectionClock&&status.state!=="active")}:null;
+  }):null;
+  const isQuestionLocked=index=>{
+    const mock=examMeta.mock;
+    if(!mock?.windows)return false;
+    const status=windowStatus(sectionOf(mock.windows,index));
+    return !status||status.state==="locked"||(!mock.sectionClock&&status.state!=="active");
+  };
   // Jump to section's first question - memoized
   const jumpToSection = useCallback((sectionIndex) => {
     const section = sections[sectionIndex];
     if (section && section.questions.length > 0) {
-      setCurrent(section.questions[0]);
+      navigateQuestionRef.current?.(section.questions[0]);
     }
   }, [sections]);
 
@@ -327,6 +367,7 @@ function ExamPage() {
       setShowSubmitModal(true);
     } else {
       const newIndex = current + 1;
+      if(examMeta.mock?.windows){navigateQuestionRef.current?.(newIndex,1);return;}
       setCurrent(newIndex);
       window.currentQuestionIndex = newIndex;
       const event = new CustomEvent('questionChanged', { 
@@ -334,13 +375,14 @@ function ExamPage() {
       });
       window.dispatchEvent(event);
     }
-  }, [current, questions.length]);
+  }, [current, questions.length,examMeta.mock?.windows]);
 
   const goPrev = useCallback(() => {
     if (current === 0) {
       setShowSubmitModal(true);
     } else {
       const newIndex = current - 1;
+      if(examMeta.mock?.windows){navigateQuestionRef.current?.(newIndex,-1);return;}
       setCurrent(newIndex);
       window.currentQuestionIndex = newIndex;
       const event = new CustomEvent('questionChanged', { 
@@ -348,7 +390,7 @@ function ExamPage() {
       });
       window.dispatchEvent(event);
     }
-  }, [current]);
+  }, [current,examMeta.mock?.windows]);
 
   useEffect(() => {
     window.currentQuestionIndex = current;
@@ -546,23 +588,42 @@ function ExamPage() {
     if (current === questions.length - 1) {
       setShowSubmitModal(true);
     } else {
+      if(examMeta.mock?.windows){navigateQuestionRef.current?.(current+1,1);return;}
       setCurrent(current + 1);
     }
   }, [current, questions.length]);
 
-  const activeMockWindow=()=>examMeta.mock?.windows?.find(w=>Date.now()-examMeta.startedAt>=w.from*60000&&Date.now()-examMeta.startedAt<w.to*60000);
-  const mockQuestionAllowed=()=>!examMeta.mock?.windows||(activeMockWindow()&&current>=activeMockWindow().start&&current<activeMockWindow().end);
-  const syncMock=(submit=false)=>{
+  const activeMockWindow=()=>examMeta.mock?.sectionClock?examMeta.mock.windows[currentClock()?.active]:examMeta.mock?.windows?.find(w=>Date.now()-examMeta.startedAt>=w.from*60000&&Date.now()-examMeta.startedAt<w.to*60000);
+  const mockQuestionAllowed=()=>!switchPending.current&&(!examMeta.mock?.windows||!!(activeMockWindow()&&current>=activeMockWindow().start&&current<activeMockWindow().end));
+  const syncMock=(submit=false,targetIndex=null)=>{
     const mock=examMeta.mock,owner=studentToken();
     if(!mock)return Promise.resolve(null);
-    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:current,submit};
+    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(mock.sectionClock?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
     const job=mockQueue.current.then(async()=>{
       if(!owner||mock.session!==await sessionFingerprint(owner)||studentToken()!==owner)throw new Error("Student session changed");
       const result=await studyRequest("mock-progress",{...payload,version:mockVersion.current},owner);
       if(result.progress){
         mockVersion.current=result.progress.version;
         const saved=await dataManager.getExamData("examMeta");
-        if(saved?.mock?.attemptId===mock.attemptId)await dataManager.setExamData("examMeta",{...saved,mock:{...saved.mock,serverVersion:mockVersion.current}});
+        const remote=result.progress,clock=remote.mock?.sectionClock;
+        if(saved?.mock?.attemptId===mock.attemptId)await dataManager.setExamData("examMeta",{...saved,mock:{...saved.mock,serverVersion:mockVersion.current,...(clock?{sectionClock:clock}:{})}});
+        if(clock){
+          setExamMeta(old=>old.mock?.attemptId===mock.attemptId&&!sameJson(old.mock.sectionClock,clock)?{...old,mock:{...old.mock,sectionClock:clock}}:old);
+          const active=mock.windows[clock.active],oldIndex=liveCurrent.current;
+          const changed=!active||oldIndex<active.start||oldIndex>=active.end;
+          const applyAll=targetIndex!==null||changed;
+          const reconcile=(previous,values,reviewMode)=>{
+            const next={...previous};
+            values.forEach((value,i)=>{
+              if(!applyAll&&active&&i>=active.start&&i<active.end)return;
+              if(reviewMode?value===true:Number.isInteger(value))next[i]=value;else delete next[i];
+            });
+            return sameJson(previous,next)?previous:next;
+          };
+          setAnswers(old=>reconcile(old,remote.answers,false));
+          setReview(old=>reconcile(old,remote.reviewFlags,true));
+          if(targetIndex!==null||(changed&&!switchPending.current))setCurrent(remote.currentIndex);
+        }
       }
       if(result.record){
         await dataManager.setExamResults("mockCloud:"+mock.attemptId,result.record);
@@ -572,10 +633,22 @@ function ExamPage() {
     mockQueue.current=job.catch(()=>{});
     return job;
   };
+  navigateQuestionRef.current=(index,direction=0)=>{
+    if(submitting.current||switchPending.current)return;
+    if(!examMeta.mock?.windows){if(index>=0&&index<questions.length)setCurrent(index);return;}
+    if(direction)while(index>=0&&index<questions.length&&isQuestionLocked(index))index+=direction;
+    if(index<0||index>=questions.length||isQuestionLocked(index))return;
+    const window=activeMockWindow();
+    if(window&&index>=window.start&&index<window.end){if(mockQuestionAllowed())setCurrent(index);return;}
+    if(!examMeta.mock.sectionClock||!mockQuestionAllowed())return;
+    switchPending.current=true;setSwitching(true);
+    syncMock(false,index).catch(()=>{windowAlert("Could not switch section. Check your connection and try again.");}).finally(()=>{switchPending.current=false;setSwitching(false);});
+  };
+  const windowAlert=message=>globalThis.alert(message);
   useEffect(()=>{
     if(!examReady||!examMeta.mock||submitting.current)return;
     let active=true;
-    const save=()=>{if(!active||submitting.current)return;syncMock().then(r=>{if(active)setSyncStatus(r?.record?"Cloud submitted":"Mock progress saved");}).catch(()=>{if(active)setSyncStatus("Mock not synced — server deadline still applies");});};
+    const save=()=>{if(!active||submitting.current||switchPending.current)return;syncMock().then(r=>{if(active)setSyncStatus(r?.record?"Cloud submitted":"Mock progress saved");}).catch(()=>{if(active)setSyncStatus("Mock not synced — server deadline still applies");});};
     const t=setTimeout(save,200);
     window.addEventListener("online",save);
     return()=>{active=false;clearTimeout(t);window.removeEventListener("online",save);};
@@ -583,7 +656,12 @@ function ExamPage() {
   useEffect(()=>{
     if(!examReady||!examMeta.mock?.windows||timeLeft===0)return;
     const w=activeMockWindow();
-    if(w&&(current<w.start||current>=w.end))setCurrent(w.start);
+    if(w&&(current<w.start||current>=w.end)){
+      if(!examMeta.mock.sectionClock){setCurrent(w.start);return;}
+      if(switchPending.current||submitting.current)return;
+      switchPending.current=true;setSwitching(true);
+      syncMock().then(result=>{if(result?.progress)setCurrent(result.progress.currentIndex);}).catch(()=>{}).finally(()=>{switchPending.current=false;setSwitching(false);});
+    }
   },[examReady,examMeta,current,timeLeft]);
 
   const finalizeStudentPractice = async () => {
@@ -600,6 +678,7 @@ function ExamPage() {
   };
 
   const handleSubmit = useCallback(async (auto = false) => {
+    if(switchPending.current&&!auto)return;
     if (!auto) {
       setShowSubmitModal(true);
       return;
@@ -928,7 +1007,6 @@ function ExamPage() {
               <div className="header-controls">
                 <div className={`timer-box ${getTimerColorClass()}`} title={practiceMode ? 'Unlimited practice time' : 'Time remaining'}>
                   <svg className="exam-timer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 2h4M12 14l3-3M19 5l2 2"/><circle cx="12" cy="14" r="8"/></svg>
-                  {examMeta.mock?.windows&&activeMockWindow()&&<small>Section: {Math.max(0,Math.ceil((examMeta.startedAt+activeMockWindow().to*60000-Date.now())/1000))}s · </small>}
                   <span className="exam-timer-value">{practiceMode ? '∞' : formatTime(timeLeft)}</span>
                 </div>
                 <button type="button" className="theme-toggle-btn" onClick={toggleDarkMode} title="Toggle Dark Mode" aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
@@ -998,6 +1076,10 @@ function ExamPage() {
                   swipeHandlers={swipeHandlers}
                   practiceMode={practiceMode}
                   mockMode={!!examMeta.mock}
+                  examSections={sections}
+                  sectionTimers={sectionTimers}
+                  onSectionJump={jumpToSection}
+                  lockedQuestion={!!examMeta.mock?.windows&&(switching||!mockQuestionAllowed())}
                   allowReview={!examMeta.mock||examMeta.mock.review}
                   onClear={handleClear}
                   fiftyFiftyUsed={fiftyFiftyUsed[current]}
@@ -1019,7 +1101,9 @@ function ExamPage() {
                   current={current}
                   answers={answers}
                   review={review}
+                  isLocked={isQuestionLocked}
                   onJump={(i) => {
+                    if(examMeta.mock?.windows){navigateQuestionRef.current?.(i);return;}
                     setCurrent(i);
                     // Notify DrawingOverlay about question change
                     window.currentQuestionIndex = i;
@@ -1034,11 +1118,11 @@ function ExamPage() {
 
             <footer className="exam-footer">
               <div className="footer-left">
-                <button type="button" className="clear-response" onClick={handleClear}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8L13.9 2.7a2 2 0 0 1 2.8 0l4.6 4.6a2 2 0 0 1 0 2.8L10.4 21H7Zm-1-10 8 8M10 21h12"/></svg><span>Clear Response</span></button>
-                <button type="button" onClick={handleNext} className="primary"><span>Save &amp; Next</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
+                <button type="button" className="clear-response" disabled={!!examMeta.mock?.windows&&(switching||!mockQuestionAllowed())} onClick={handleClear}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8L13.9 2.7a2 2 0 0 1 2.8 0l4.6 4.6a2 2 0 0 1 0 2.8L10.4 21H7Zm-1-10 8 8M10 21h12"/></svg><span>Clear Response</span></button>
+                <button type="button" onClick={handleNext} disabled={switching} className="primary"><span>Save &amp; Next</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
               </div>
               <div className="footer-right">
-                <button type="button" onClick={() => handleSubmit(false)} className="submit">
+                <button type="button" onClick={() => handleSubmit(false)} disabled={switching} className="submit">
                   <span className="exam-submit-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></span>
                   <span className="exam-submit-label">Submit Exam</span>
                   <svg className="exam-submit-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
