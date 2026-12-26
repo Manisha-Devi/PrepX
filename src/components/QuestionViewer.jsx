@@ -18,6 +18,10 @@ const QuestionViewer = React.memo(function QuestionViewer({
   swipeHandlers,
   practiceMode = false,
   mockMode = false,
+  examSections=null,
+  sectionTimers=null,
+  onSectionJump=null,
+  lockedQuestion=false,
   allowReview = true,
   bookmarkControl = null,
   onClear,
@@ -213,9 +217,11 @@ const QuestionViewer = React.memo(function QuestionViewer({
       <div className="section-name-display">
         <div className="section-placeholder"></div>
         <div className="section-navigation-horizontal">
-          {sectionsReady && window.sections && window.sections.length > 0 ? window.sections.map((section, index) => {
+          {(examSections?.length||sectionsReady && window.sections?.length) ? (examSections||window.sections).map((section, index) => {
             const currentSection = window.getCurrentSection && window.getCurrentSection();
-            const isActive = currentSection && currentSection.name === section.name;
+            const isActive = currentIndex>=section.startIndex&&currentIndex<=section.endIndex;
+            const timer=sectionTimers?.[index],seconds=timer?.seconds||0;
+            const timerText=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
             const startNum = section.startIndex + 1;
             const endNum = section.endIndex + 1;
 
@@ -223,12 +229,14 @@ const QuestionViewer = React.memo(function QuestionViewer({
               <button
                 key={index}
                 className={`section-nav-item-horizontal ${isActive ? 'active' : ''}`}
-                onClick={() => window.jumpToSection && window.jumpToSection(index)}
+                disabled={!!timer?.disabled}
+                onClick={() => onSectionJump ? onSectionJump(index) : window.jumpToSection && window.jumpToSection(index)}
                 title={`${section.name} (Q${startNum}-${endNum})`}
                 aria-current={isActive ? "true" : undefined}
               >
                 <span className="section-nav-name">{section.name}</span>
                 <span className="section-nav-range">{startNum}-{endNum}</span>
+                {timer&&<span className={"section-nav-timer "+timer.state} aria-label={timer.state==="locked"?"Section locked":timerText+" remaining"}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{timer.state==="locked"?<><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></>:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>}</svg>{timerText}</span>}
               </button>
             );
           }) : (
@@ -241,7 +249,7 @@ const QuestionViewer = React.memo(function QuestionViewer({
         <div className="q-header">
           <div className="q-number">Q{currentIndex + 1}</div>
           <div className="header-actions">
-            {bookmarkControl}
+            {!lockedQuestion&&bookmarkControl}
             {practiceMode && (
               <button type="button" className="show-answer" onClick={handleShowAnswer} title="Show/Hide Answer" aria-pressed={showAnswer}>
                 {showAnswer ? 'Hide Answer' : 'Show Answer'}
@@ -258,7 +266,7 @@ const QuestionViewer = React.memo(function QuestionViewer({
                 {isFiftyFiftyUsed ? '50/50 Used' : '50/50'}
               </button>
             )}
-            <button type="button" disabled={!allowReview} className={`mark-review ${reviewMarked ? 'marked' : ''}`} onClick={onToggleReview} aria-pressed={!!reviewMarked}>
+            <button type="button" disabled={!allowReview||lockedQuestion} className={`mark-review ${reviewMarked ? 'marked' : ''}`} onClick={onToggleReview} aria-pressed={!!reviewMarked}>
               <svg viewBox="0 0 24 24" fill={reviewMarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></svg>
               {reviewMarked ? 'Marked' : 'Mark for Review'}
             </button>
@@ -280,7 +288,8 @@ const QuestionViewer = React.memo(function QuestionViewer({
               <div
                 key={idx}
                 className={optionClass}
-                onClick={() => !showAnswer && !isHidden && onOptionClick(idx)}
+                onClick={() => !lockedQuestion && !showAnswer && !isHidden && onOptionClick(idx)}
+                aria-disabled={lockedQuestion||undefined}
                 aria-label={`Option ${String.fromCharCode(65 + idx)}`}
               >
                 <strong className="option-label">{String.fromCharCode(65 + idx)}</strong>
