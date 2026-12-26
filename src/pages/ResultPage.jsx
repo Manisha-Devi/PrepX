@@ -1,5 +1,5 @@
 import StudentBookmark from "../components/StudentBookmark";
-import {studentToken,sessionFingerprint} from "../services/studentStudyApi";
+import {studentToken,sessionFingerprint,startHistoryRetake,studyRequest} from "../services/studentStudyApi";
 
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -597,7 +597,13 @@ function ResultPage() {
           </button>
           <button type="button" className="btn-primary" onClick={async () => {
             try {
-              if(mock){navigate('/mock-test');return;}
+              if(mock){
+                const owner=studentToken();
+                if(!window.confirm("Start a fresh mock with the original questions and time?"))return;
+                const recovered=await studyRequest("history/"+encodeURIComponent(mock.attemptId),undefined,owner);
+                if(await startHistoryRetake(recovered,owner))navigate('/exam',{replace:true});
+                return;
+              }
               const quiz = await dataManager.getExamData('finalQuiz');
               if (!Array.isArray(quiz) || quiz.length === 0) {
                 alert('Original quiz is no longer available. Please create a new quiz.');
@@ -618,7 +624,7 @@ function ResultPage() {
               }
               if(accountRetake){
                 if(studentToken()!==owner)throw new Error('Student session changed.');
-                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint}))throw new Error('Could not initialize account retake.');
+                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
               }
               navigate('/exam', { replace: true });
             } catch (error) {
