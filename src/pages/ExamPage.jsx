@@ -191,7 +191,7 @@ function ExamPage() {
       }
       await dataManager.setExamData('examMeta', restoredMeta);
       if (restoredMeta.studentAttemptId && studentToken() && restoredMeta.studentSession === await sessionFingerprint()) {
-        cloudSync.current=createProgressSync(restoredMeta.studentAttemptId,quizData.map(q=>q.questionId),restoredMeta.studentVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings);
+        cloudSync.current=createProgressSync(restoredMeta.studentAttemptId,quizData.map(q=>q.questionId),restoredMeta.studentVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings,restoredMeta.retakeOf);
       }
       mockVersion.current=restoredMeta.mock?.serverVersion||0;
       setExamMeta(restoredMeta);
@@ -719,7 +719,7 @@ function ExamPage() {
     const owner=studentToken();
     if(!owner || examMeta.studentSession!==await sessionFingerprint(owner))throw new Error("Student session changed");
     clearTimeout(pendingSyncTimer.current);
-    const snapshot={...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
+    const snapshot={...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
     await queuePracticeSubmission(examMeta.studentAttemptId,snapshot,owner);
     if(practiceMode)await cloudSync.current.save(snapshot.answers,current,snapshot.reviewFlags,snapshot.fiftyFiftyFlags,snapshot.hiddenOptions);
      await retryPracticeSubmission(examMeta.studentAttemptId,owner);

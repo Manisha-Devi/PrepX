@@ -44,7 +44,7 @@ export default function ResumeQuizPage(){
    }
    if(!alreadySaved){
    if(!window.confirm("Unsynced local answers found. Upload and resume these answers? Cancel keeps both copies unchanged."))return;
-   const result=await studyRequest("practice-progress",{attemptId:pending.attemptId,questionIds:pending.questionIds,answers:pending.answers,currentIndex:pending.currentIndex,version:pending.version,optionOrders:pending.optionOrders,reviewFlags:pending.reviewFlags,fiftyFiftyFlags:pending.fiftyFiftyFlags,hiddenOptions:pending.hiddenOptions,quizSettings:pending.quizSettings},token);
+   const result=await studyRequest("practice-progress",{attemptId:pending.attemptId,questionIds:pending.questionIds,answers:pending.answers,currentIndex:pending.currentIndex,version:pending.version,optionOrders:pending.optionOrders,reviewFlags:pending.reviewFlags,fiftyFiftyFlags:pending.fiftyFiftyFlags,hiddenOptions:pending.hiddenOptions,quizSettings:pending.quizSettings,retakeOf:pending.retakeOf},token);
    progress=result.progress;
    }
    // Retain pending record until local restore succeeds.
@@ -60,7 +60,7 @@ export default function ResumeQuizPage(){
    await dataManager.setFileImageMap(recovered.fileImageMap||{});
  }
  if(!await dataManager.setExamData("examState",{answers,current:progress.currentIndex,review:Array.isArray(progress.reviewFlags)?Object.fromEntries(progress.reviewFlags.flatMap((v,i)=>v?[[i,true]]:[])):matchingOrder?local?.review||{}:{},fiftyFiftyUsed:Array.isArray(progress.hiddenOptions)?Object.fromEntries(progress.hiddenOptions.flatMap((v,i)=>Array.isArray(v)?[[i,v]]:[])):matchingOrder?Object.fromEntries(Object.entries(local?.fiftyFiftyUsed||{}).filter(([,v])=>Array.isArray(v))):{}}))throw new Error("Local state save failed");
- if(!await dataManager.setExamData("examMeta",{startedAt:matchingOrder?meta.startedAt||Date.now():Date.now(),studentAttemptId:progress.attemptId,studentVersion:progress.version,studentSession:fingerprint,quizSettings:settings}))throw new Error("Local metadata save failed");
+ if(!await dataManager.setExamData("examMeta",{startedAt:matchingOrder?meta.startedAt||Date.now():Date.now(),studentAttemptId:progress.attemptId,studentVersion:progress.version,studentSession:fingerprint,quizSettings:settings,...(progress.quizId&&progress.quizId!==progress.attemptId?{retakeOf:progress.quizId}:{})}))throw new Error("Local metadata save failed");
  if(pending)await dataManager.deleteExamData("studentPending:"+fingerprint+":"+record.attemptId);
  navigate("/exam");
  }catch(e){setMessage(e.message);}finally{setBusy(false);}
