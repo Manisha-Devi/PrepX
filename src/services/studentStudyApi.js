@@ -50,11 +50,11 @@ const snapshotFields=["attemptId","questionIds","answers","optionOrders","curren
 export function samePracticeSnapshot(remote,local){
  return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>JSON.stringify(remote[k]??null)===JSON.stringify(local[k]??null))&&(!local.quizSettings||JSON.stringify(remote.quizSettings)===JSON.stringify(local.quizSettings));
 }
-export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings){
+export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf){
  const owner=studentToken();
  let version=initialVersion,queue=Promise.resolve(),conflicted=false;
  return {save(answers,currentIndex,reviewFlags,fiftyFiftyFlags,hiddenOptions){
-  const snapshot={attemptId,...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
+  const snapshot={attemptId,...(retakeOf?{retakeOf}:{}),...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
   const job=queue.then(async()=>{
    const fingerprint=await sessionFingerprint(owner);
    const pendingKey='studentPending:'+fingerprint+':'+attemptId;
@@ -146,12 +146,12 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
   const mock=record.mock;
   if(!mock||!Number.isInteger(mock.duration))throw new Error("Original mock configuration is unavailable.");
   const sections=mock.windows?.map(w=>({count:w.end-w.start,minutes:w.to-w.from}))??null;
-  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined},owner);
+  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined,retakeOf:record.attemptId},owner);
   settings={practiceMode:false,quizTime:mock.duration,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
   meta={startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
  }else{
   settings=quizSettingsForRetake(record,questions.length);if(!settings)return false;
-  meta={startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,quizSettings:settings};
+  meta={startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,quizSettings:settings,retakeOf:record.attemptId};
  }
  if(studentToken()!==owner)throw new Error("Session changed");
  for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save quiz settings");
@@ -165,4 +165,11 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
 export function pauseMockOnExit(attemptId,version,owner=studentToken()){
  if(!owner||studentToken()!==owner)return;
  fetch(base+"/api/auth/mock-pause",{method:"POST",headers:{"Authorization":"Bearer "+owner,"Content-Type":"application/json"},body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
+}
+
+// One completed quiz card per original quiz; every attempt is retained for review.
+export function groupCompletedQuizzes(records){
+ const groups=new Map();
+ for(const r of records){const key=r.quizId||r.attemptId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+ return [...groups].map(([quizId,attempts])=>{attempts.sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)||String(b.attemptId).localeCompare(String(a.attemptId)));return {quizId,latest:attempts[0],attempts};});
 }
