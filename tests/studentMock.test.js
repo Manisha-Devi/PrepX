@@ -54,6 +54,19 @@ test("mock deadline, section locks, isolation and idempotent scoring",async()=>{
   data.activeExams[owner][second.attemptId].startedAt=Date.now()-121000;
   data.activeExams[owner][second.attemptId].deadline=data.activeExams[owner][second.attemptId].startedAt+120000;
   const expired=await (await request("mock-resume/"+second.attemptId,undefined,a.token)).json();assert.equal(expired.record.skipped,2);assert.equal(expired.progress,undefined);
+  // Separate account: manual switch pauses time; expired sections reject writes and navigation.
+  const d=await register("switch@example.com");
+  const switched=(await (await request("mock-start",{...config,sectionTiming:"switchable"},d.token)).json()).progress;
+  const p=data.activeExams[d.user.id][switched.attemptId];
+  p.mock.sectionClock.since=Date.now()-20000;
+  const payload={attemptId:p.attemptId,version:0,answers:[0,null],reviewFlags:[true,false],currentIndex:1,sourceSection:0,switchSection:true,submit:false};
+  const move=await request("mock-progress",payload,d.token);assert.equal(move.status,200);
+  const moved=(await move.json()).progress;assert.equal(moved.mock.sectionClock.active,1);assert.ok(moved.mock.sectionClock.remainingMs[0]<=40000&&moved.mock.sectionClock.remainingMs[0]>0);assert.deepEqual(moved.answers,[0,null]);
+  data.activeExams[d.user.id][p.attemptId].mock.sectionClock.since=Date.now()-61000;
+  const locked=await request("mock-progress",{...payload,version:1,currentIndex:1,answers:[1,1],sourceSection:1},d.token);assert.equal(locked.status,200);
+  const frozen=(await locked.json()).progress;assert.equal(frozen.mock.sectionClock.active,0);assert.equal(frozen.mock.sectionClock.remainingMs[1],0);assert.equal(frozen.currentIndex,0);assert.deepEqual(frozen.answers,[0,null]);
+  const blocked=await request("mock-progress",{...payload,version:2,sourceSection:0,answers:[0,1],currentIndex:1},d.token);assert.equal(blocked.status,200);
+  const blockedProgress=(await blocked.json()).progress;assert.equal(blockedProgress.currentIndex,0);assert.deepEqual(blockedProgress.answers,[0,null]);
   const study=await (await request("study",undefined,a.token)).json();
   assert.equal(study.activeExams.length,0);assert.equal(study.history.length,2);
   assert.equal(study.history.find(r=>r.attemptId===second.attemptId).skipped,2);

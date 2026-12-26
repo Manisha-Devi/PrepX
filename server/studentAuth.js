@@ -187,6 +187,25 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     });
     return {breakdown:[...topics.values()],difficulty:[...difficulty.values()]};
   };
+// Section time is consumed only by the active section. Never accept client clocks.
+function projectSectionClock(windows,clock,now){
+ if(!windows||!clock)return null;
+ const remaining=clock.remainingMs.slice();let active=clock.active,since=clock.since;
+ let elapsed=Math.max(0,now-since);
+ while(active>=0&&elapsed>=remaining[active]){
+  const used=remaining[active];remaining[active]=0;elapsed-=used;since+=used;
+  const from=active;active=-1;
+  for(let offset=1;offset<=windows.length;offset++){const i=(from+offset)%windows.length;if(remaining[i]>0){active=i;break;}}
+ }
+ return {active,remainingMs:remaining,since};
+}
+function sectionIndex(windows,index){return windows.findIndex(w=>index>=w.start&&index<w.end);}
+function switchSectionClock(windows,clock,now,target){
+ const next=projectSectionClock(windows,clock,now);
+ if(next.active<0||target<0||target>=windows.length||next.remainingMs[target]<=0||target===next.active)return next;
+ next.remainingMs[next.active]=Math.max(0,next.remainingMs[next.active]-Math.max(0,now-next.since));
+ return {...next,active:target,since:now};
+}
   const finishMock=(data,id,p,now)=>{
     const correct=p.answers.filter((a,i)=>a!==null&&a===p.answerKey[i]).length,answered=p.answers.filter(a=>a!==null).length,wrong=answered-correct,total=p.questionIds.length;
     const marks=Number((correct*p.mock.marks-wrong*p.mock.penalty).toFixed(2)),maxMarks=Number((total*p.mock.marks).toFixed(2));
@@ -196,7 +215,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   };
   const publicMock=p=>{const {answerKey,...rest}=p;return rest;};
   router.post("/mock-start",async(req,res)=>{
-    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections}=req.body||{};
+    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming}=req.body||{};
     if(!Array.isArray(questionIds)||!questionIds.length||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId)||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!Number.isInteger(duration)||duration<1||duration>300||!Number.isFinite(marks)||marks<=0||marks*questionIds.length<.5-1e-9||marks*questionIds.length>2000+1e-9||!Number.isFinite(penalty)||penalty<0||penalty>10||typeof pattern!=="string"||pattern.length>100||typeof review!=="boolean")return fail(res,400,"Invalid mock configuration.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const questions=await lookupQuestions(questionIds);
@@ -211,7 +230,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
       const id=req.student.id,records=data.activeExams[id]??={},now=Date.now();
       for(const p of Object.values(records))if(p.mode==="mock"&&p.deadline<=now)finishMock(data,id,p,now);
       if(Object.keys(records).length>=50)return null;
-      const attemptId=randomUUID(),mock={pattern,duration,marks,penalty,review,windows};
+      const attemptId=randomUUID(),mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
       return records[attemptId]={attemptId,mode:"mock",questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
     });
     if(!progress)return fail(res,409,"Attempt limit reached.");
@@ -243,12 +262,12 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     const p=latest.progress,now=Date.now();
     if(!questions.every((q,i)=>q&&Array.isArray(q.options)&&q.options.length===p.optionOrders[i].length&&p.optionOrders[i].indexOf(q.answer)===p.answerKey[i]))return fail(res,409,"Original questions unavailable or changed.");
     const snapshot=questions.map((q,i)=>({...q,questionId:p.questionIds[i],originalOptionIndices:p.optionOrders[i],options:p.optionOrders[i].map(j=>q.options[j]),answer:p.answerKey[i]}));
-    const elapsed=(now-p.startedAt)/60000,w=p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to);
+    const elapsed=(now-p.startedAt)/60000,clock=projectSectionClock(p.mock.windows,p.mock.sectionClock,now),w=clock?p.mock.windows[clock.active]:p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to);
     const currentIndex=w&&(p.currentIndex<w.start||p.currentIndex>=w.end)?w.start:p.currentIndex;
-    res.json({progress:{...publicMock(p),currentIndex},questions:snapshot,fileImageMap,serverNow:now});
+    res.json({progress:{...publicMock(p),mock:{...p.mock,...(clock?{sectionClock:clock}:{})},currentIndex},questions:snapshot,fileImageMap,serverNow:now});
   });
   router.post("/mock-progress",async(req,res)=>{
-    const {attemptId,version,answers,currentIndex,reviewFlags,submit}=req.body||{};
+    const {attemptId,version,answers,currentIndex,reviewFlags,submit,sourceSection,switchSection}=req.body||{};
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<0||!Array.isArray(answers)||!Array.isArray(reviewFlags)||!Number.isInteger(currentIndex)||typeof submit!=="boolean")return fail(res,400,"Invalid mock progress.");
     const result=await db.transact(data=>{
       const id=req.student.id,now=Date.now(),existing=data.quizHistory[id]?.[attemptId];
@@ -257,11 +276,25 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
       if(!p||p.mode!=="mock")return null;
       if(now>=p.deadline)return {record:finishMock(data,id,p,now)};
       if(p.version!==version||answers.length!==p.questionIds.length||reviewFlags.length!==answers.length||currentIndex<0||currentIndex>=answers.length||!reviewFlags.every(v=>typeof v==="boolean")||!answers.every((a,i)=>a===null||(Number.isInteger(a)&&a>=0&&a<p.optionOrders[i].length)))return null;
-      const elapsed=(now-p.startedAt)/60000;
-      const allowed=i=>!p.mock.windows||p.mock.windows.some(w=>elapsed>=w.from&&elapsed<w.to&&i>=w.start&&i<w.end);
-      p.answers=p.answers.map((a,i)=>allowed(i)?answers[i]:a);
-      p.reviewFlags=p.reviewFlags.map((a,i)=>allowed(i)&&p.mock.review?reviewFlags[i]:a);
-      p.currentIndex=allowed(currentIndex)?currentIndex:(p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to)?.start??p.currentIndex);
+      if(p.mock.sectionClock){
+        const windows=p.mock.windows,clock=projectSectionClock(windows,p.mock.sectionClock,now);
+        if(clock.active<0)return {record:finishMock(data,id,p,now)};
+        const sourceMatches=Number.isInteger(sourceSection)&&sourceSection===clock.active;
+        const window=windows[clock.active],allowed=i=>sourceMatches&&i>=window.start&&i<window.end;
+        p.answers=p.answers.map((a,i)=>allowed(i)?answers[i]:a);
+        p.reviewFlags=p.reviewFlags.map((a,i)=>allowed(i)&&p.mock.review?reviewFlags[i]:a);
+        const requested=sectionIndex(windows,currentIndex);
+        const next=sourceMatches&&switchSection===true&&!submit?switchSectionClock(windows,clock,now,requested):clock;
+        p.mock.sectionClock=next;
+        const activeWindow=windows[next.active];
+        p.currentIndex=requested===next.active?currentIndex:(p.currentIndex>=activeWindow.start&&p.currentIndex<activeWindow.end?p.currentIndex:activeWindow.start);
+      }else{
+        const elapsed=(now-p.startedAt)/60000;
+        const allowed=i=>!p.mock.windows||p.mock.windows.some(w=>elapsed>=w.from&&elapsed<w.to&&i>=w.start&&i<w.end);
+        p.answers=p.answers.map((a,i)=>allowed(i)?answers[i]:a);
+        p.reviewFlags=p.reviewFlags.map((a,i)=>allowed(i)&&p.mock.review?reviewFlags[i]:a);
+        p.currentIndex=allowed(currentIndex)?currentIndex:(p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to)?.start??p.currentIndex);
+      }
       p.version++;p.updatedAt=now;
       return submit?{record:finishMock(data,id,p,now)}:{progress:publicMock(p)};
     });
