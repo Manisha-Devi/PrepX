@@ -30,10 +30,13 @@ test("HttpOnly sessions, CSRF binding, legacy migration and logout revocation",a
   const upgrade=await req("session-cookie",{remember:true},{...cookieHeader,Authorization:"Bearer "+token});assert.equal(upgrade.status,200);
   const upgraded=await upgrade.json(),migrated=upgrade.headers.get("set-cookie").split(";")[0];
   assert.equal(upgraded.sessionId,digestSessionToken(token));
+  assert.notEqual(migrated.split("=")[1],token,"Legacy credential must rotate");
   assert.equal((await req("me",undefined,{Authorization:"Bearer "+token})).status,200);
   assert.equal((await req("me",undefined,{...cookieHeader,Cookie:migrated,"X-VN-Session":upgraded.sessionId})).status,200);
   assert.equal((await req("me",undefined,{Authorization:"Bearer "+token})).status,401);
   assert.equal((await req("session-cookie",{remember:true},{...cookieHeader,Authorization:"Bearer "+token})).status,401);
+  assert.equal((await req("me",undefined,{...cookieHeader,Cookie:"__Secure-vn_session="+token,"X-VN-Session":upgraded.sessionId})).status,401);
+  assert.equal((await req("me",undefined,{...cookieHeader,Cookie:migrated,"X-VN-Session":upgraded.sessionId})).status,200);
   const transient=await req("login",{...info,remember:false},cookieHeader);assert.equal(transient.status,200);assert.doesNotMatch(transient.headers.get("set-cookie"),/Max-Age=/i);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

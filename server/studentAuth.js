@@ -115,29 +115,43 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     if(!ok) return fail(res,400,"Invalid or expired token.");
     res.sendStatus(204);
   });
-  // Upgrade a legacy session without changing its offline recovery fingerprint.
+  // Rotate the legacy credential while retaining the non-secret recovery ID.
+  // Retain the old session only until the new cookie is confirmed.
   router.post("/session-cookie",limit,async(req,res)=>{
     if(!cookieClient(req))return fail(res,400,"Cookie client required.");
     const token=bearerToken(req);
     if(!token)return fail(res,401,"Login required.");
-    const key=digestSessionToken(token),data=await db.read(),s=data.sessions[key];
-    if(!s||s.cookieOnly||s.expiresAt<=Date.now()||!data.users[s.userId])return fail(res,401,"Session expired.");
-    sendCookie(res,token,s.expiresAt,req.body?.remember===true);
-    res.json({sessionId:key,expiresAt:s.expiresAt});
+    const legacyKey=digestSessionToken(token),fresh=newSessionToken(),key=digestSessionToken(fresh);
+    const result=await db.transact(data=>{
+      const s=data.sessions[legacyKey];
+      if(!s||s.cookieOnly||s.expiresAt<=Date.now()||!data.users[s.userId])return null;
+      if(s.pendingCookieKey&&data.sessions[s.pendingCookieKey]?.migrationFrom===legacyKey)delete data.sessions[s.pendingCookieKey];
+      s.pendingCookieKey=key;
+      data.sessions[key]={userId:s.userId,expiresAt:s.expiresAt,deviceId:s.deviceId,createdAt:s.createdAt,cookieOnly:true,sessionId:legacyKey,migrationFrom:legacyKey};
+      return {sessionId:legacyKey,expiresAt:s.expiresAt};
+    });
+    if(!result)return fail(res,401,"Session expired.");
+    sendCookie(res,fresh,result.expiresAt,req.body?.remember===true);
+    res.json(result);
   });
   router.use(async(req,res,next)=>{
     const viaCookie=cookieClient(req);
     const token=viaCookie?cookieToken(req):bearerToken(req);
     if(!token|| (viaCookie && req.get("Authorization"))) return fail(res,401,"Login required.");
     const key=digestSessionToken(token);
-    if(viaCookie&&req.get("X-VN-Session")!==key)return fail(res,401,"Session changed.");
     let data=await db.read(),s=data.sessions[key];
     if(!s||s.expiresAt<=Date.now()||!data.users[s.userId]||(!viaCookie&&s.cookieOnly)) return fail(res,401,"Session expired.");
-    if(viaCookie&&!s.cookieOnly){
+    if(viaCookie&&(!s.cookieOnly||req.get("X-VN-Session")!==(s.sessionId||key)))return fail(res,401,"Session changed.");
+    if(viaCookie&&s.migrationFrom){
       const confirmed=await db.transact(d=>{
         const current=d.sessions[key];
         if(!current||current.expiresAt<=Date.now()||!d.users[current.userId])return false;
-        current.cookieOnly=true;return true;
+        if(!current.migrationFrom)return current.cookieOnly===true;
+        const previous=d.sessions[current.migrationFrom];
+        if(!previous||previous.pendingCookieKey!==key||previous.userId!==current.userId||previous.expiresAt<=Date.now())return false;
+        delete d.sessions[current.migrationFrom];
+        delete current.migrationFrom;
+        return true;
       });
       if(!confirmed)return fail(res,401,"Session expired.");
       data=await db.read();s=data.sessions[key];
