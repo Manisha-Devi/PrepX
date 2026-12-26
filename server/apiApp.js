@@ -15,7 +15,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   const admin=requireImportAdmin(env);
   const normalJson=express.json({limit:"1mb"});
   const importJson=express.json({limit:"15mb"});
-  app.use("/api",(_req,res,next)=>{res.set("X-Content-Type-Options","nosniff");next();});
+  app.use("/api",(_req,res,next)=>{res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'","Permissions-Policy":"camera=(), microphone=(), geolocation=()"});next();});
   app.disable("x-powered-by");
   const allowedOrigins = new Set((env.CORS_ORIGINS || "")
     .split(",").map(value => value.trim()).filter(Boolean));
