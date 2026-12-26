@@ -22,7 +22,8 @@ export function normalizeFilename(filename) {
     throw badRequest("Each file needs a filename.");
   }
 
-  const basename = path.basename(filename.trim());
+  if (/[\\/]/.test(filename) || Buffer.byteLength(filename.trim(),"utf8") > 240) throw badRequest("Invalid JSON filename.");
+  const basename = filename.trim();
   const normalized = basename.replace(/\.json$/i, "").trim();
   const containsControlCharacter = [...normalized].some((character) => {
     const code = character.charCodeAt(0);
@@ -55,7 +56,7 @@ export function validateQuestions(questions) {
     if (
       !question ||
       typeof question.question !== "string" ||
-      question.question.trim() === ""
+      question.question.trim() === "" || question.question.length > 100000
     ) {
       errors.push(`${prefix}: missing question text.`);
     }
@@ -63,7 +64,7 @@ export function validateQuestions(questions) {
     if (
       !Array.isArray(question?.options) ||
       question.options.length < 2 ||
-      question.options.length > 6
+      question.options.length > 6 || !question.options.every(option => typeof option === "string" && option.length <= 100000)
     ) {
       errors.push(`${prefix}: must have 2–6 options.`);
     } else if (
@@ -74,6 +75,7 @@ export function validateQuestions(questions) {
       errors.push(`${prefix}: answer must point to an existing option.`);
     }
 
+    if (question?.explanation != null && (typeof question.explanation !== "string" || question.explanation.length > 100000)) errors.push(`${prefix}: invalid explanation.`);
     if (![0, 1, 2].includes(question?.level)) {
       errors.push(`${prefix}: level must be 0, 1, or 2.`);
     }
@@ -358,10 +360,13 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
 
     const imported = [];
     const errors = [];
+    const seen = new Set();
 
     for (const file of files) {
       try {
         const filename = normalizeFilename(file?.filename);
+        if (seen.has(filename)) throw badRequest("Duplicate filename in import.");
+        seen.add(filename);
         const payload = file?.questions;
         const questions = Array.isArray(payload) ? payload : payload?.questions;
         const validationErrors = validateQuestions(questions);
@@ -374,7 +379,13 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
           continue;
         }
 
-        imported.push({ filename, questions, metadata: file.metadata || payload?.metadata });
+        const metadata = file.metadata ?? payload?.metadata;
+        if (metadata != null && (typeof metadata !== "object" || Array.isArray(metadata))) throw badRequest("Invalid metadata.");
+        if (metadata) {
+          for (const key of ["title","description","language"]) if (metadata[key] != null && (typeof metadata[key] !== "string" || metadata[key].length > 10000)) throw badRequest("Invalid metadata.");
+          for (const key of ["index","exams"]) if (metadata[key] != null && (!Array.isArray(metadata[key]) || metadata[key].length > 100 || !metadata[key].every(x=>typeof x==="string" && x.length <= 500))) throw badRequest("Invalid metadata.");
+        }
+        imported.push({ filename, questions, metadata });
       } catch (error) {
         errors.push({
           filename: file?.filename || "Unknown file",

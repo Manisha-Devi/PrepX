@@ -1,23 +1,19 @@
 import express from "express";
+import {rateLimit} from "./apiSecurity.js";
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "./studentSecurity.js";
 
 export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) {
   const router = express.Router();
-  const attempts = new Map();
   const fail = (res, status, error) => res.status(status).json({error});
   const emailOf = value => typeof value === "string" ? value.trim().toLowerCase() : "";
   const publicUser = u => ({id:u.id,name:u.name,email:u.email,verified:u.verified});
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
-  const limit = (req,res,next) => {
-    const now=Date.now(), key=req.ip;
-    for(const [k,v] of attempts) if(v.until<=now) attempts.delete(k);
-    if(!attempts.has(key) && attempts.size>=10000) return fail(res,429,"Try again later.");
-    const entry=attempts.get(key)||{count:0,until:now+60000};
-    attempts.set(key,entry);
-    if(++entry.count>5) return fail(res,429,"Try again later.");
-    next();
-  };
+  const limit = rateLimit({max:5});
+  const validEmail = value => value.length<=254 && /^\S+@\S+\.\S+$/.test(value);
+  const accountKey = req => {const email=emailOf(req.body?.email);return validEmail(email)?req.route.path+":"+email:null;};
+  const accountLimit = rateLimit({max:10,windowMs:900000,key:accountKey});
+  const studentLimit = rateLimit({max:240,key:req=>req.student.id});
   const session = (data,userId,remember) => {
     const token=newSessionToken();
     const expiresAt=Date.now()+(remember?30:1)*86400000;
@@ -39,8 +35,9 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     if(!result) return fail(res,409,"Account already exists.");
     res.status(201).json(result);
   });
-  router.post("/login",limit,async(req,res)=>{
+  router.post("/login",limit,accountLimit,async(req,res)=>{
     const email=emailOf(req.body?.email), password=req.body?.password;
+    if(!validEmail(email)||typeof password!=="string"||password.length>256) return fail(res,401,"Invalid email or password.");
     const snapshot=await db.read();
     const user=Object.values(snapshot.users).find(u=>u.email===email);
     if(!user||!await verifyPassword(password,user.passwordHash)) return fail(res,401,"Invalid email or password.");
@@ -56,6 +53,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   const issueLink = purpose => async(req,res)=>{
     if(!sendMail) return fail(res,503,"Email service unavailable.");
     const email=emailOf(req.body?.email);
+    if(!validEmail(email)) return fail(res,400,"Invalid email.");
     const token=newSessionToken();
     const recipient=await db.transact(data=>{
       const u=Object.values(data.users).find(u=>u.email===email);
@@ -69,8 +67,8 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     }
     res.json({message:"If eligible, an email will be sent."});
   };
-  router.post("/request-verification",limit,issueLink("verify"));
-  router.post("/forgot-password",limit,issueLink("reset"));
+  router.post("/request-verification",limit,accountLimit,issueLink("verify"));
+  router.post("/forgot-password",limit,accountLimit,issueLink("reset"));
   router.post("/verify-email",limit,async(req,res)=>{
     const token=req.body?.token;
     if(typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token)) return fail(res,400,"Invalid token.");
@@ -106,6 +104,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     req.student={id:s.userId,sessionKey:key,user:publicUser(data.users[s.userId])};
     next();
   });
+  router.use(studentLimit);
   // Student-owned records; never accept a user ID from the client.
   const validId = id => typeof id==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && id!=="prototype" && !Object.hasOwn(Object.prototype,id);
   // Bank IDs contain two SHA-256 hex digests plus an occurrence suffix. Keep attempt IDs separately bounded.

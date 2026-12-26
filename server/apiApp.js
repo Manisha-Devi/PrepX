@@ -1,0 +1,88 @@
+import express from "express";
+import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
+
+export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000}) {
+  const app = express();
+  const hops = env.TRUST_PROXY_HOPS;
+  if (hops !== undefined && hops !== "") {
+    if (!/^[1-5]$/.test(hops)) throw new Error("TRUST_PROXY_HOPS must be an integer from 1 to 5");
+    app.set("trust proxy",Number(hops));
+  }
+  const generalLimit=rateLimit({max:600});
+  const publicLimit=rateLimit({max:120});
+  const adminLimit=rateLimit({max:20});
+  const backupLimit=rateLimit({max:20});
+  const admin=requireImportAdmin(env);
+  const normalJson=express.json({limit:"1mb"});
+  const importJson=express.json({limit:"15mb"});
+  app.use("/api",(_req,res,next)=>{res.set("X-Content-Type-Options","nosniff");next();});
+  app.disable("x-powered-by");
+  const allowedOrigins = new Set((env.CORS_ORIGINS || "")
+    .split(",").map(value => value.trim()).filter(Boolean));
+  app.use("/api", (request, response, next) => {
+    const origin = request.get("Origin");
+    response.vary("Origin");
+    if (origin && allowedOrigins.has(origin)) {
+      response.set("Access-Control-Allow-Origin", origin);
+      response.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      response.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      if (request.method === "OPTIONS") return response.sendStatus(204);
+    } else if (origin && request.method === "OPTIONS") {
+      return response.sendStatus(403);
+    }
+    next();
+  });
+  app.use("/api",generalLimit);
+  
+  if (studentRouter) app.use("/api/auth",normalJson,(req,res,next)=>req.method==="POST"?validateJsonBody(req,res,next):next(),studentRouter);
+  
+  app.get("/api/health", (_request, response) => {
+    response.set("Cache-Control", "no-store");
+    response.json({ ok: true, questionBankSchema: 2 });
+  });
+  
+  app.get("/api/backup/download", backupLimit, backupHandler);
+  
+  app.get("/api/question-bank", publicLimit, async (_request, response) => {
+    response.set("Cache-Control", "no-store");
+    response.json({ schemaVersion: 2, files: await questionBank.listFiles() });
+  });
+  
+  app.post("/api/question-bank/import-bundled", adminLimit, admin, async (_request, response) => {
+    const result = await questionBank.importBundledFiles();
+    if (result.imported === 0 && result.errors.length > 0) {
+      response.status(422).json(result);
+      return;
+    }
+    response.json(result);
+  });
+  
+  app.post("/api/question-bank/import", adminLimit, admin, importJson, validateJsonBody, requireFiles, async (request, response) => {
+    const result = await questionBank.importUploadedFiles(request.body?.files);
+    if (result.imported === 0 && result.errors.length > 0) {
+      response.status(422).json(result);
+      return;
+    }
+    response.json(result);
+  });
+  
+  app.post("/api/question-bank/select", publicLimit, normalJson, validateJsonBody, requireFiles, validateSelection(maxSelection), async (request, response) => {
+    const result = await questionBank.selectQuestions(request.body?.files);
+    response.json(result);
+  });
+  
+  app.use((error, _request, response, next) => {
+    if (!error.status || error.status >= 500) console.error("Server request failed", error.code || error.name || "Error");
+    if (response.headersSent) {
+      next(error);
+      return;
+    }
+    const status = Number.isInteger(error.status) ? error.status : 500;
+    response.status(status).json({
+      error: status >= 500 ? "Server request failed." : error.type === "entity.parse.failed" ? "Malformed JSON." : error.type === "entity.too.large" ? "Request body too large." : error.message,
+    });
+  });
+  
+  
+  return app;
+}
