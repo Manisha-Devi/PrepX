@@ -199,6 +199,12 @@ function projectSectionClock(windows,clock,now){
  }
  return {active,remainingMs:remaining,since};
 }
+// Convert an already-running fixed-window attempt without refunding elapsed time.
+function legacySectionClock(windows,startedAt,now){
+ const elapsed=Math.max(0,now-startedAt);
+ const remainingMs=windows.map(w=>Math.max(0,w.to*60000-Math.max(w.from*60000,elapsed)));
+ return {active:remainingMs.findIndex(ms=>ms>0),remainingMs,since:now};
+}
 function sectionIndex(windows,index){return windows.findIndex(w=>index>=w.start&&index<w.end);}
 function switchSectionClock(windows,clock,now,target){
  const next=projectSectionClock(windows,clock,now);
@@ -276,6 +282,9 @@ function switchSectionClock(windows,clock,now,target){
       if(!p||p.mode!=="mock")return null;
       if(now>=p.deadline)return {record:finishMock(data,id,p,now)};
       if(p.version!==version||answers.length!==p.questionIds.length||reviewFlags.length!==answers.length||currentIndex<0||currentIndex>=answers.length||!reviewFlags.every(v=>typeof v==="boolean")||!answers.every((a,i)=>a===null||(Number.isInteger(a)&&a>=0&&a<p.optionOrders[i].length)))return null;
+      if(p.mock.windows&&!p.mock.sectionClock&&switchSection===true&&!submit){
+        p.mock.sectionClock=legacySectionClock(p.mock.windows,p.startedAt,now);
+      }
       if(p.mock.sectionClock){
         const windows=p.mock.windows,clock=projectSectionClock(windows,p.mock.sectionClock,now);
         if(clock.active<0)return {record:finishMock(data,id,p,now)};
@@ -284,7 +293,7 @@ function switchSectionClock(windows,clock,now,target){
         p.answers=p.answers.map((a,i)=>allowed(i)?answers[i]:a);
         p.reviewFlags=p.reviewFlags.map((a,i)=>allowed(i)&&p.mock.review?reviewFlags[i]:a);
         const requested=sectionIndex(windows,currentIndex);
-        const next=sourceMatches&&switchSection===true&&!submit?switchSectionClock(windows,clock,now,requested):clock;
+        const next=switchSection===true&&!submit?switchSectionClock(windows,clock,now,requested):clock;
         p.mock.sectionClock=next;
         const activeWindow=windows[next.active];
         p.currentIndex=requested===next.active?currentIndex:(p.currentIndex>=activeWindow.start&&p.currentIndex<activeWindow.end?p.currentIndex:activeWindow.start);

@@ -67,6 +67,17 @@ test("mock deadline, section locks, isolation and idempotent scoring",async()=>{
   const frozen=(await locked.json()).progress;assert.equal(frozen.mock.sectionClock.active,0);assert.equal(frozen.mock.sectionClock.remainingMs[1],0);assert.equal(frozen.currentIndex,0);assert.deepEqual(frozen.answers,[0,null]);
   const blocked=await request("mock-progress",{...payload,version:2,sourceSection:0,answers:[0,1],currentIndex:1},d.token);assert.equal(blocked.status,200);
   const blockedProgress=(await blocked.json()).progress;assert.equal(blockedProgress.currentIndex,0);assert.deepEqual(blockedProgress.answers,[0,null]);
+  // Click a section tab in a fixed-window attempt, then return to the paused section.
+  const e=await register("legacy-switch@example.com");
+  const legacy=(await (await request("mock-start",config,e.token)).json()).progress;
+  const legacyStored=data.activeExams[e.user.id][legacy.attemptId];
+  legacyStored.startedAt=Date.now()-15000;legacyStored.deadline=legacyStored.startedAt+120000;
+  const click={attemptId:legacy.attemptId,version:0,answers:[0,null],reviewFlags:[true,false],currentIndex:1,sourceSection:0,switchSection:true,submit:false};
+  const movedLegacy=await request("mock-progress",click,e.token);assert.equal(movedLegacy.status,200);
+  const lp=(await movedLegacy.json()).progress;
+  assert.equal(lp.currentIndex,1);assert.equal(lp.mock.sectionClock.active,1);assert.ok(lp.mock.sectionClock.remainingMs[0]>0&&lp.mock.sectionClock.remainingMs[0]<=45000);assert.equal(lp.answers[0],0);
+  const back=await request("mock-progress",{...click,version:1,currentIndex:0,sourceSection:1,answers:[1,0]},e.token);assert.equal(back.status,200);
+  const bp=(await back.json()).progress;assert.equal(bp.mock.sectionClock.active,0);assert.equal(bp.mock.sectionClock.remainingMs[0],lp.mock.sectionClock.remainingMs[0]);assert.deepEqual(bp.answers,[0,0]);
   const study=await (await request("study",undefined,a.token)).json();
   assert.equal(study.activeExams.length,0);assert.equal(study.history.length,2);
   assert.equal(study.history.find(r=>r.attemptId===second.attemptId).skipped,2);
