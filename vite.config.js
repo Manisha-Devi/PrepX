@@ -20,7 +20,7 @@ export default defineConfig({
     allowedHosts: true,
     proxy: apiProxy,
   },
-  preview: { proxy: apiProxy, headers: previewHeaders },
+  preview: { proxy: apiProxy, headers: previewHeaders, ...(process.env.VN_TEST_TLS_KEY && process.env.VN_TEST_TLS_CERT ? {https:{key:readFileSync(process.env.VN_TEST_TLS_KEY),cert:readFileSync(process.env.VN_TEST_TLS_CERT)}} : {}) },
   publicDir: "public",
   assetsInclude: ["**/*.json", "**/*.png", "**/*.jpg", "**/*.jpeg", "**/*.gif", "**/*.webp", "**/*.svg"],
 });

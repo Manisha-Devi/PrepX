@@ -16,7 +16,7 @@ const headers={"access-control-allow-origin":"*","access-control-allow-methods":
 await fs.mkdir("visual-smoke",{recursive:true});
 try{
  for(const [device,width,height] of [["mobile",360,800],["desktop",1280,900]])for(const dark of [false,true]){
-  const context=await browser.newContext({viewport:{width,height},colorScheme:dark?"dark":"light"});
+  const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height},colorScheme:dark?"dark":"light"});
   const progressRequests=[];
   let savedPractice=null,completedPractice=null;
   let loginRequests=0;
@@ -56,7 +56,7 @@ try{
   const page=await context.newPage();
   const errors=[];page.on("pageerror",err=>errors.push(err.message));
   // Quick Practice must not reserve space or render account navigation.
-  const loginPage=await page.goto("http://127.0.0.1:4173/login");
+  const loginPage=await page.goto("https://127.0.0.1:4173/login");
   assert.match(loginPage.headers()["content-security-policy"],/script-src 'self';/);
   assert.equal(loginPage.headers()["x-frame-options"],"DENY");
   assert.equal(await page.evaluate(()=>{const s=document.createElement("script");s.textContent="window.__cspProbe=1";document.body.append(s);s.remove();return window.__cspProbe;}),undefined);
@@ -77,12 +77,12 @@ try{
   assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),0);
   assert.equal(progressRequests.length,0);
   // Login and verify the exact same three-level metadata hierarchy in Student Home.
-  await page.goto("http://127.0.0.1:4173/login");
+  await page.goto("https://127.0.0.1:4173/login");
   const loginForm=page.locator("form.vn-auth-form");
   await loginForm.getByLabel("Email Address",{exact:true}).fill(user.email);
   await loginForm.getByLabel("Password",{exact:true}).fill("visual-test-password");
   await loginForm.getByRole("button",{name:"Sign In",exact:true}).click();
-  await page.waitForURL("http://127.0.0.1:4173/");
+  await page.waitForURL("https://127.0.0.1:4173/");
   await page.getByText("Welcome, Sample Student",{exact:true}).waitFor();
   assert.equal(loginRequests,1,"Login must call the account API once");
   assert.equal(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session")),"cookie:"+sessionId);
@@ -139,7 +139,7 @@ try{
    ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
   ]){
    console.log(`Checking ${device} ${dark?"dark":"light"} ${path}`);
-   await page.goto("http://127.0.0.1:4173"+path);
+   await page.goto("https://127.0.0.1:4173"+path);
    await page.locator(selector).first().waitFor({state:"visible",timeout:15000});
    assert.ok((await page.locator(selector).first().innerText()).includes(expected),path+" missing "+expected);
    if(dark&&["/login","/signup"].includes(path))await page.getByRole("button",{name:"Toggle theme"}).click();

@@ -31,10 +31,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Run student visual smoke
         run: |
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -keyout /tmp/vn-test-key.pem -out /tmp/vn-test-cert.pem -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
+          export VN_TEST_TLS_KEY=/tmp/vn-test-key.pem VN_TEST_TLS_CERT=/tmp/vn-test-cert.pem
           npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/vn-preview.log 2>&1 &
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
-          for n in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          for n in $(seq 1 30); do curl -kfsS https://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
           node tests/studentVisualSmoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
