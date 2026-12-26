@@ -1,7 +1,7 @@
 import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { studentToken, studyRequest } from '../services/studentStudyApi';
+import { studentToken, studyRequest, sessionFingerprint } from '../services/studentStudyApi';
 import { getAllImagesForJSONFile } from '../utils/indexedDB';
 import dataManager from '../utils/dataManager';
 import { shuffleAnswerOptions } from '../utils/shuffleAnswerOptions';
@@ -362,7 +362,7 @@ function SectionSetupPage() {
       const eligible = studentSetup && session && studentToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
       if(studentSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
       if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize quiz state");
-      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(eligible ? {studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:await crypto.subtle.digest("SHA-256",new TextEncoder().encode(session)).then(b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join(""))} : {})}))throw new Error("Could not initialize quiz metadata");
+      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(eligible ? {studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
       navigate('/exam');
     } catch (error) {
       console.error('Could not start quiz:', error);

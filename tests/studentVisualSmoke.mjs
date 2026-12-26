@@ -54,7 +54,7 @@ try{
    return route.fulfill({status:responses[path]?200:404,headers:{...headers,...(path==="/api/auth/login"?{"Set-Cookie":"__Secure-vn_session="+cookieValue+"; Path=/api/auth; HttpOnly; Secure; SameSite=Strict"}:{})},contentType:"application/json",body:JSON.stringify(responses[path]||{error:"Not mocked"})});
   });
   const page=await context.newPage();
-  const errors=[];page.on("pageerror",err=>errors.push(err.message));
+  const errors=[];page.on("pageerror",err=>{errors.push(err.message);console.log("Browser error:",err.message);});
   // Quick Practice must not reserve space or render account navigation.
   const loginPage=await page.goto("https://127.0.0.1:4173/login");
   assert.match(loginPage.headers()["content-security-policy"],/script-src 'self';/);
@@ -118,6 +118,7 @@ try{
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
   await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
   await page.waitForURL("**/exam");
+  const firstProgress=(await sync).postDataJSON();
   await page.locator(".katex").first().waitFor({state:"visible"});
   assert.equal(await page.evaluate(()=>window.__quizXss),undefined);
   assert.equal(await page.locator("img[onerror],script:not([src]),a[href^=javascript],span[style*=background-image]").count(),0);
@@ -125,7 +126,6 @@ try{
   const diagram=page.locator('img[src^="data:image/png;base64,"]').first();
   await diagram.waitFor({state:"visible"});
   assert.equal(await diagram.getAttribute("src"),imageData);
-  const firstProgress=(await sync).postDataJSON();
   const correctIndex=firstProgress.optionOrders[0].indexOf(question.answer);
   assert.ok(correctIndex>=0,"Shuffled options must preserve the canonical answer");
   await page.getByLabel("Option "+String.fromCharCode(65+correctIndex),{exact:true}).click();

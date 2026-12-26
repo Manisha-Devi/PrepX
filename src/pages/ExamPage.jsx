@@ -222,9 +222,9 @@ function ExamPage() {
         for (const jsonName of possibleJsonNames) {
           try {
             imageData = await dataManager.getImageFromJSONImagesStore(jsonName, imageName);
-            if (imageData) {
+            if (safeQuestionImage(imageData)) {
               console.log(`✅ Found missing image ${imageName} in ${jsonName}`);
-              img.src = imageData;
+              img.src = safeQuestionImage(imageData);
               img.removeAttribute('data-missing-image');
               break;
             }

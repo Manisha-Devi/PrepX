@@ -45,7 +45,10 @@ function copy(node,parent,doc,state,depth=0){
   const alt=node.getAttribute("alt")||node.getAttribute("id")||"Image";
   el.setAttribute("alt",alt.slice(0,500));
   if(src)el.setAttribute("src",src);
-  else el.setAttribute("data-missing-image","true");
+  else {
+   const id=node.getAttribute("data-missing-image")||node.getAttribute("id");
+   if(id&&id.length<=500)el.setAttribute("data-missing-image",id);
+ }
   el.style.maxWidth="100%";el.style.height="auto";
  }
  for(const child of node.childNodes)copy(child,el,doc,state,depth+1);
