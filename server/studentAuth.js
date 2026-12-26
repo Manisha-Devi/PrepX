@@ -302,7 +302,9 @@ function switchSectionClock(windows,clock,now,target){
     res.json({...result,serverNow:Date.now()});
   });
   router.post("/practice-progress",async(req,res)=>{
-    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions}=req.body||{};
+    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings}=req.body||{};
+    if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
+    const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions}:null;
     if(!validId(attemptId)||!Array.isArray(questionIds)||questionIds.length<1||questionIds.length>500||!questionIds.every(validQuestionId)||new Set(questionIds).size!==questionIds.length||!Array.isArray(answers)||answers.length!==questionIds.length||!answers.every(a=>a===null||(Number.isInteger(a)&&a>=0&&a<20))||!Number.isInteger(currentIndex)||currentIndex<0||currentIndex>=questionIds.length||!Number.isSafeInteger(version)||version<0) return fail(res,400,"Invalid practice progress.");
     if(hiddenOptions!==undefined&&(!Array.isArray(hiddenOptions)||hiddenOptions.length!==questionIds.length||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!hiddenOptions.every((v,i)=>v===null||(Array.isArray(v)&&Array.isArray(optionOrders[i])&&v.length>0&&v.length<optionOrders[i].length&&new Set(v).size===v.length&&v.every(n=>Number.isInteger(n)&&n>=0&&n<optionOrders[i].length)))))return fail(res,400,"Invalid hidden options.");
     if([reviewFlags,fiftyFiftyFlags].some(flags=>flags!==undefined&&(!Array.isArray(flags)||flags.length!==questionIds.length||!flags.every(v=>typeof v==="boolean"))))return fail(res,400,"Invalid practice flags.");
@@ -312,10 +314,11 @@ function switchSectionClock(windows,clock,now,target){
       if(data.quizHistory[id]?.[attemptId]) return null;
       const previous=records[attemptId];
       if(previous?.mode==="mock")return null;
+      if(previous?.quizSettings&&config&&JSON.stringify(previous.quizSettings)!==JSON.stringify(config))return null;
       if((previous?.version??0)!==version || (previous&&JSON.stringify(previous.questionIds)!==JSON.stringify(questionIds))) return null;
       if(previous&&JSON.stringify(previous.optionOrders??null)!==JSON.stringify(optionOrders??null))return null;
       if(!previous&&Object.keys(records).length>=50) return null;
-      return records[attemptId]={attemptId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice"};
+      return records[attemptId]={attemptId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
     });
     if(!result) return fail(res,409,"Progress conflict or limit reached.");
     res.json({progress:result});
@@ -328,7 +331,7 @@ function switchSectionClock(windows,clock,now,target){
       if(history[attemptId]) return history[attemptId];
       const progress=data.activeExams[id]?.[attemptId];
       if(!progress||progress.mode==="mock"||progress.version!==version) return null;
-      const record={attemptId,mode:"practice",questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
+      const record={attemptId,mode:"practice",...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
       if(lookupQuestions && progress.optionOrders && progress.canonicalAnswers){
         const questions=await lookupQuestions(progress.questionIds);
         if(questions.every((q,i)=>q&&q.options.length===progress.optionOrders[i].length&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<q.options.length)){
