@@ -3,6 +3,25 @@ import {rateLimit} from "./apiSecurity.js";
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "./studentSecurity.js";
 
+const cookieName="__Secure-vn_session";
+const cookieOptions={httpOnly:true,secure:true,sameSite:"strict",path:"/api/auth"};
+const cookieClient=req=>req.get("X-VN-Client")==="cookie";
+function cookieToken(req){
+ const values=(req.get("Cookie")||"").split(";").map(s=>s.trim()).filter(s=>s.startsWith(cookieName+"="));
+ if(values.length!==1)return null;
+ const value=values[0].slice(cookieName.length+1);
+ return /^[a-f0-9]{64}$/.test(value)?value:null;
+}
+const bearerToken=req=>/^Bearer ([a-f0-9]{64})$/.exec(req.get("Authorization")||"")?.[1];
+function sendCookie(res,token,expiresAt,remember){
+ res.cookie(cookieName,token,{...cookieOptions,...(remember?{maxAge:Math.max(0,expiresAt-Date.now())}:{})});
+}
+function sendSession(req,res,result,status=200){
+ if(!cookieClient(req))return res.status(status).json(result);
+ sendCookie(res,result.token,result.expiresAt,req.body?.remember===true);
+ return res.status(status).json({user:result.user,sessionId:digestSessionToken(result.token),expiresAt:result.expiresAt});
+}
+
 export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) {
   const router = express.Router();
   const fail = (res, status, error) => res.status(status).json({error});
@@ -14,11 +33,11 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   const accountKey = req => {const email=emailOf(req.body?.email);return validEmail(email)?req.route.path+":"+email:null;};
   const accountLimit = rateLimit({max:10,windowMs:900000,key:accountKey});
   const studentLimit = rateLimit({max:240,key:req=>req.student.id});
-  const session = (data,userId,remember) => {
+  const session = (data,userId,remember,cookieOnly=false) => {
     const token=newSessionToken();
     const expiresAt=Date.now()+(remember?30:1)*86400000;
     for(const [id,s] of Object.entries(data.sessions)) if(s.expiresAt<=Date.now()) delete data.sessions[id];
-    data.sessions[digestSessionToken(token)]={userId,expiresAt,deviceId:randomUUID(),createdAt:Date.now()};
+    data.sessions[digestSessionToken(token)]={userId,expiresAt,deviceId:randomUUID(),createdAt:Date.now(),...(cookieOnly?{cookieOnly:true}:{})};
     return {token,expiresAt};
   };
   router.post("/register",limit,async(req,res)=>{
@@ -30,10 +49,10 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
       if(Object.values(data.users).some(u=>u.email===email)) return null;
       const user={id:randomUUID(),name:name.trim(),email,passwordHash,verified:false,createdAt:Date.now()};
       data.users[user.id]=user;
-      return {user:publicUser(user),...session(data,user.id,remember===true)};
+      return {user:publicUser(user),...session(data,user.id,remember===true,cookieClient(req))};
     });
     if(!result) return fail(res,409,"Account already exists.");
-    res.status(201).json(result);
+    sendSession(req,res,result,201);
   });
   router.post("/login",limit,accountLimit,async(req,res)=>{
     const email=emailOf(req.body?.email), password=req.body?.password;
@@ -44,10 +63,10 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     const result=await db.transact(data=>{
       const current=data.users[user.id];
       if(!current||current.passwordHash!==user.passwordHash) return null;
-      return {user:publicUser(current),...session(data,user.id,req.body?.remember===true)};
+      return {user:publicUser(current),...session(data,user.id,req.body?.remember===true,cookieClient(req))};
     });
     if(!result) return fail(res,401,"Invalid email or password.");
-    res.json(result);
+    sendSession(req,res,result);
   });
   // Store only token digests; tokens are single-use and expire.
   const issueLink = purpose => async(req,res)=>{
@@ -96,11 +115,34 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     if(!ok) return fail(res,400,"Invalid or expired token.");
     res.sendStatus(204);
   });
+  // Upgrade a legacy session without changing its offline recovery fingerprint.
+  router.post("/session-cookie",limit,async(req,res)=>{
+    if(!cookieClient(req))return fail(res,400,"Cookie client required.");
+    const token=bearerToken(req);
+    if(!token)return fail(res,401,"Login required.");
+    const key=digestSessionToken(token),data=await db.read(),s=data.sessions[key];
+    if(!s||s.cookieOnly||s.expiresAt<=Date.now()||!data.users[s.userId])return fail(res,401,"Session expired.");
+    sendCookie(res,token,s.expiresAt,req.body?.remember===true);
+    res.json({sessionId:key,expiresAt:s.expiresAt});
+  });
   router.use(async(req,res,next)=>{
-    const match=/^Bearer ([a-f0-9]{64})$/.exec(req.get("Authorization")||"");
-    if(!match) return fail(res,401,"Login required.");
-    const key=digestSessionToken(match[1]), data=await db.read(), s=data.sessions[key];
-    if(!s||s.expiresAt<=Date.now()||!data.users[s.userId]) return fail(res,401,"Session expired.");
+    const viaCookie=cookieClient(req);
+    const token=viaCookie?cookieToken(req):bearerToken(req);
+    if(!token|| (viaCookie && req.get("Authorization"))) return fail(res,401,"Login required.");
+    const key=digestSessionToken(token);
+    if(viaCookie&&req.get("X-VN-Session")!==key)return fail(res,401,"Session changed.");
+    let data=await db.read(),s=data.sessions[key];
+    if(!s||s.expiresAt<=Date.now()||!data.users[s.userId]||(!viaCookie&&s.cookieOnly)) return fail(res,401,"Session expired.");
+    if(viaCookie&&!s.cookieOnly){
+      const confirmed=await db.transact(d=>{
+        const current=d.sessions[key];
+        if(!current||current.expiresAt<=Date.now()||!d.users[current.userId])return false;
+        current.cookieOnly=true;return true;
+      });
+      if(!confirmed)return fail(res,401,"Session expired.");
+      data=await db.read();s=data.sessions[key];
+      if(!s||!data.users[s.userId])return fail(res,401,"Session expired.");
+    }
     req.student={id:s.userId,sessionKey:key,user:publicUser(data.users[s.userId])};
     next();
   });
@@ -544,6 +586,7 @@ function resumeMockClock(p,now){
   });
   router.post("/logout",async(req,res)=>{
     await db.transact(data=>{delete data.sessions[req.student.sessionKey];});
+    if(cookieClient(req))res.clearCookie(cookieName,cookieOptions);
     res.sendStatus(204);
   });
   return router;
