@@ -112,8 +112,8 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   const validQuestionId = id => typeof id==="string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id) && id!=="prototype" && !Object.hasOwn(Object.prototype,id);
   router.get("/study",async(req,res)=>{
     let data=await db.read();const id=req.student.id;
-    if(Object.values(data.activeExams[id]||{}).some(p=>p.mode==="mock"&&p.deadline<=Date.now())){
-      await db.transact(d=>{const now=Date.now();for(const p of Object.values(d.activeExams[id]||{}))if(p.mode==="mock"&&p.deadline<=now)finishMock(d,id,p,now);});
+    if(Object.values(data.activeExams[id]||{}).some(p=>mockExpired(p,Date.now()))){
+      await db.transact(d=>{const now=Date.now();for(const p of Object.values(d.activeExams[id]||{}))if(mockExpired(p,now))finishMock(d,id,p,now);});
       data=await db.read();
     }
     res.json({history:Object.values(data.quizHistory[id]||{}),bookmarks:Object.values(data.bookmarks[id]||{}),activeExams:Object.values(data.activeExams[id]||{}).map(({answerKey,...p})=>p),wrongQuestions:Object.values(data.wrongQuestions[id]||{})});
@@ -212,6 +212,27 @@ function switchSectionClock(windows,clock,now,target){
  next.remainingMs[next.active]=Math.max(0,next.remainingMs[next.active]-Math.max(0,now-next.since));
  return {...next,active:target,since:now};
 }
+// Pausing a mock preserves its absolute budget, including all section locks.
+function mockExpired(p,now){return p.mode==="mock"&&!p.pausedAt&&p.deadline<=now;}
+function pauseMockClock(p,now){
+ if(p.pausedAt||p.deadline<=now)return false;
+ p.pausedAt=now;p.remainingMs=p.deadline-now;p.updatedAt=now;
+ if(p.mock.windows){
+  const clock=p.mock.sectionClock?projectSectionClock(p.mock.windows,p.mock.sectionClock,now):legacySectionClock(p.mock.windows,p.startedAt,now);
+  p.mock.sectionClock=clock;
+  const w=p.mock.windows[clock.active];
+  if(w&&(p.currentIndex<w.start||p.currentIndex>=w.end))p.currentIndex=w.start;
+ }
+ return true;
+}
+function resumeMockClock(p,now){
+ if(!p.pausedAt)return false;
+ const gap=Math.max(0,now-p.pausedAt);
+ p.startedAt+=gap;p.deadline=now+p.remainingMs;
+ if(p.mock.sectionClock)p.mock.sectionClock.since+=gap;
+ delete p.pausedAt;delete p.remainingMs;p.updatedAt=now;p.version++;
+ return true;
+}
   const finishMock=(data,id,p,now)=>{
     const correct=p.answers.filter((a,i)=>a!==null&&a===p.answerKey[i]).length,answered=p.answers.filter(a=>a!==null).length,wrong=answered-correct,total=p.questionIds.length;
     const marks=Number((correct*p.mock.marks-wrong*p.mock.penalty).toFixed(2)),maxMarks=Number((total*p.mock.marks).toFixed(2));
@@ -234,7 +255,7 @@ function switchSectionClock(windows,clock,now,target){
     }
     const progress=await db.transact(data=>{
       const id=req.student.id,records=data.activeExams[id]??={},now=Date.now();
-      for(const p of Object.values(records))if(p.mode==="mock"&&p.deadline<=now)finishMock(data,id,p,now);
+      for(const p of Object.values(records))if(mockExpired(p,now))finishMock(data,id,p,now);
       if(Object.keys(records).length>=50)return null;
       const attemptId=randomUUID(),mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
       return records[attemptId]={attemptId,mode:"mock",questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
@@ -249,11 +270,11 @@ function switchSectionClock(windows,clock,now,target){
       const data=await db.read(),record=data.quizHistory[id]?.[attemptId],p=data.activeExams[id]?.[attemptId];
       if(record?.mode==="mock")return {record};
       if(p?.mode!=="mock")return null;
-      if(p.deadline<=Date.now())return db.transact(d=>{
+      if(mockExpired(p,Date.now()))return db.transact(d=>{
         const old=d.quizHistory[id]?.[attemptId],current=d.activeExams[id]?.[attemptId];
         if(old?.mode==="mock")return {record:old};
         if(current?.mode!=="mock")return null;
-        return {record:finishMock(d,id,current,Date.now())};
+        return mockExpired(current,Date.now())?{record:finishMock(d,id,current,Date.now())}:{progress:current};
       });
       return {progress:p};
     };
@@ -265,22 +286,33 @@ function switchSectionClock(windows,clock,now,target){
     const latest=await readAttempt();
     if(!latest)return fail(res,404,"Mock attempt not found.");
     if(latest.record)return res.json({...latest,serverNow:Date.now()});
-    const p=latest.progress,now=Date.now();
+    const p=latest.progress;
     if(!questions.every((q,i)=>q&&Array.isArray(q.options)&&q.options.length===p.optionOrders[i].length&&p.optionOrders[i].indexOf(q.answer)===p.answerKey[i]))return fail(res,409,"Original questions unavailable or changed.");
     const snapshot=questions.map((q,i)=>({...q,questionId:p.questionIds[i],originalOptionIndices:p.optionOrders[i],options:p.optionOrders[i].map(j=>q.options[j]),answer:p.answerKey[i]}));
-    const elapsed=(now-p.startedAt)/60000,clock=projectSectionClock(p.mock.windows,p.mock.sectionClock,now),w=clock?p.mock.windows[clock.active]:p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to);
-    const currentIndex=w&&(p.currentIndex<w.start||p.currentIndex>=w.end)?w.start:p.currentIndex;
-    res.json({progress:{...publicMock(p),mock:{...p.mock,...(clock?{sectionClock:clock}:{})},currentIndex},questions:snapshot,fileImageMap,serverNow:now});
+    const resumed=await db.transact(d=>{
+      const existing=d.quizHistory[id]?.[attemptId],current=d.activeExams[id]?.[attemptId],now=Date.now();
+      if(existing?.mode==="mock")return {record:existing};
+      if(current?.mode!=="mock")return null;
+      if(mockExpired(current,now))return {record:finishMock(d,id,current,now)};
+      resumeMockClock(current,now);return {progress:current};
+    });
+    if(!resumed)return fail(res,404,"Mock attempt not found.");
+    if(resumed.record)return res.json({...resumed,serverNow:Date.now()});
+    const live=resumed.progress,now=Date.now();
+    const elapsed=(now-live.startedAt)/60000,clock=projectSectionClock(live.mock.windows,live.mock.sectionClock,now),w=clock?live.mock.windows[clock.active]:live.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to);
+    const currentIndex=w&&(live.currentIndex<w.start||live.currentIndex>=w.end)?w.start:live.currentIndex;
+    res.json({progress:{...publicMock(live),mock:{...live.mock,...(clock?{sectionClock:clock}:{})},currentIndex},questions:snapshot,fileImageMap,serverNow:now});
   });
   router.post("/mock-progress",async(req,res)=>{
-    const {attemptId,version,answers,currentIndex,reviewFlags,submit,sourceSection,switchSection}=req.body||{};
+    const {attemptId,version,answers,currentIndex,reviewFlags,submit,sourceSection,switchSection,pause}=req.body||{};
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<0||!Array.isArray(answers)||!Array.isArray(reviewFlags)||!Number.isInteger(currentIndex)||typeof submit!=="boolean")return fail(res,400,"Invalid mock progress.");
     const result=await db.transact(data=>{
       const id=req.student.id,now=Date.now(),existing=data.quizHistory[id]?.[attemptId];
       if(existing?.mode==="mock")return {record:existing};
       const p=data.activeExams[id]?.[attemptId];
       if(!p||p.mode!=="mock")return null;
-      if(now>=p.deadline)return {record:finishMock(data,id,p,now)};
+      if(p.pausedAt)return pause===true&&!submit?{progress:publicMock(p)}:null;
+      if(mockExpired(p,now))return {record:finishMock(data,id,p,now)};
       if(p.version!==version||answers.length!==p.questionIds.length||reviewFlags.length!==answers.length||currentIndex<0||currentIndex>=answers.length||!reviewFlags.every(v=>typeof v==="boolean")||!answers.every((a,i)=>a===null||(Number.isInteger(a)&&a>=0&&a<p.optionOrders[i].length)))return null;
       if(p.mock.windows&&!p.mock.sectionClock&&switchSection===true&&!submit){
         p.mock.sectionClock=legacySectionClock(p.mock.windows,p.startedAt,now);
@@ -304,11 +336,40 @@ function switchSectionClock(windows,clock,now,target){
         p.reviewFlags=p.reviewFlags.map((a,i)=>allowed(i)&&p.mock.review?reviewFlags[i]:a);
         p.currentIndex=allowed(currentIndex)?currentIndex:(p.mock.windows?.find(w=>elapsed>=w.from&&elapsed<w.to)?.start??p.currentIndex);
       }
+      if(pause===true&&!submit)pauseMockClock(p,now);
       p.version++;p.updatedAt=now;
       return submit?{record:finishMock(data,id,p,now)}:{progress:publicMock(p)};
     });
     if(!result)return fail(res,409,"Mock conflict or invalid progress.");
     res.json({...result,serverNow:Date.now()});
+  });
+  // Fallback for browser close/navigation when a final answer snapshot cannot be sent.
+  router.post("/mock-pause",async(req,res)=>{
+    const {attemptId,version}=req.body||{};
+    if(!validId(attemptId)||!Number.isSafeInteger(version)||version<0)return fail(res,400,"Invalid pause request.");
+    const result=await db.transact(data=>{
+      const id=req.student.id,now=Date.now(),p=data.activeExams[id]?.[attemptId],existing=data.quizHistory[id]?.[attemptId];
+      if(existing?.mode==="mock")return {record:existing};
+      if(p?.mode!=="mock")return null;
+      if(p.pausedAt)return {progress:publicMock(p)};
+      if(mockExpired(p,now))return {record:finishMock(data,id,p,now)};
+      if(p.version!==version)return null;
+      pauseMockClock(p,now);p.version++;return {progress:publicMock(p)};
+    });
+    if(!result)return fail(res,409,"Mock pause conflict.");
+    res.json({...result,serverNow:Date.now()});
+  });
+  // Only the explicit Incomplete Quizzes screen invokes this; generic study reads do not pause attempts.
+  router.post("/mock-pause-incomplete",async(req,res)=>{
+    const activeExams=await db.transact(data=>{
+      const id=req.student.id,now=Date.now(),records=data.activeExams[id]||{};
+      for(const p of Object.values(records)){
+        if(mockExpired(p,now))finishMock(data,id,p,now);
+        else if(p.mode==="mock"&&pauseMockClock(p,now))p.version++;
+      }
+      return Object.values(records).map(({answerKey,...p})=>p);
+    });
+    res.json({activeExams,serverNow:Date.now()});
   });
   router.post("/practice-progress",async(req,res)=>{
     const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings}=req.body||{};
