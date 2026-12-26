@@ -48,13 +48,13 @@ export const saveBookmark=(questionId,saved)=>studyRequest("bookmarks",{question
 export const discardPractice=attemptId=>studyRequest("discard-practice",{attemptId});
 const snapshotFields=["attemptId","questionIds","answers","optionOrders","currentIndex","reviewFlags","fiftyFiftyFlags","hiddenOptions"];
 export function samePracticeSnapshot(remote,local){
- return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>JSON.stringify(remote[k]??null)===JSON.stringify(local[k]??null));
+ return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>JSON.stringify(remote[k]??null)===JSON.stringify(local[k]??null))&&(!local.quizSettings||JSON.stringify(remote.quizSettings)===JSON.stringify(local.quizSettings));
 }
-export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders){
+export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings){
  const owner=studentToken();
  let version=initialVersion,queue=Promise.resolve(),conflicted=false;
  return {save(answers,currentIndex,reviewFlags,fiftyFiftyFlags,hiddenOptions){
-  const snapshot={attemptId,questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
+  const snapshot={attemptId,...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
   const job=queue.then(async()=>{
    const fingerprint=await sessionFingerprint(owner);
    const pendingKey='studentPending:'+fingerprint+':'+attemptId;
@@ -113,4 +113,50 @@ export async function retryPracticeSubmission(attemptId,owner=studentToken()){
  await dataManager.deleteExamData(key);
  await dataManager.deleteExamData("studentPending:"+fingerprint+":"+attemptId);
  return result.record;
+}
+
+export function savedQuizMode(record){
+ return record.mode==="mock"?"mock":record.quizSettings?.practiceMode===false?"exam":"practice";
+}
+export function quizSettingsForRetake(record,questionCount){
+ if(record.quizSettings)return record.quizSettings;
+ if(record.mode==="mock")throw new Error("Mock configuration missing.");
+ // Old history did not record Practice vs timed exam. Ask instead of guessing.
+ const choice=window.prompt("Original mode was not saved for this older quiz. Enter Practice or Exam to retake it:","Practice");
+ if(choice===null)return null;
+ const mode=choice.trim().toLowerCase();
+ if(!["practice","exam"].includes(mode))throw new Error("Enter Practice or Exam.");
+ const fallback=Math.max(1,Math.min(300,questionCount));
+ let quizTime=fallback;
+ if(mode==="exam"){
+  const duration=window.prompt("Enter original exam duration in minutes (1–300):",String(fallback));
+  if(duration===null)return null;
+  quizTime=Number(duration);
+  if(!Number.isInteger(quizTime)||quizTime<1||quizTime>300)throw new Error("Invalid exam duration.");
+ }
+ return {practiceMode:mode==="practice",quizTime,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
+}
+export async function startHistoryRetake(recovered,owner=studentToken()){
+ const {record,questions,fileImageMap}=recovered;
+ const fingerprint=await sessionFingerprint(owner);
+ if(!owner||!fingerprint||studentToken()!==owner)throw new Error("Session changed");
+ if(!Array.isArray(questions)||!questions.length)throw new Error("Original questions are unavailable.");
+ let settings,meta;
+ if(record.mode==="mock"){
+  const mock=record.mock;
+  if(!mock||!Number.isInteger(mock.duration))throw new Error("Original mock configuration is unavailable.");
+  const sections=mock.windows?.map(w=>({count:w.end-w.start,minutes:w.to-w.from}))??null;
+  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined},owner);
+  settings={practiceMode:false,quizTime:mock.duration,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
+  meta={startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
+ }else{
+  settings=quizSettingsForRetake(record,questions.length);if(!settings)return false;
+  meta={startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,quizSettings:settings};
+ }
+ if(studentToken()!==owner)throw new Error("Session changed");
+ for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save quiz settings");
+ for(const key of ["examAnswers","reviewMarks","retryAnswers","retryCompleted","retryQuestions","currentRetryIndex","retryStats"])await dataManager.deleteExamResults(key);
+ const writes=await Promise.all([dataManager.setExamData("finalQuiz",questions),dataManager.setFileImageMap(fileImageMap||{}),dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}}),dataManager.setExamData("examMeta",meta)]);
+ if(writes.some(v=>!v))throw new Error("Local quiz setup failed");
+ return true;
 }

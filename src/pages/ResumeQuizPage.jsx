@@ -44,7 +44,7 @@ export default function ResumeQuizPage(){
    }
    if(!alreadySaved){
    if(!window.confirm("Unsynced local answers found. Upload and resume these answers? Cancel keeps both copies unchanged."))return;
-   const result=await studyRequest("practice-progress",{attemptId:pending.attemptId,questionIds:pending.questionIds,answers:pending.answers,currentIndex:pending.currentIndex,version:pending.version,optionOrders:pending.optionOrders,reviewFlags:pending.reviewFlags,fiftyFiftyFlags:pending.fiftyFiftyFlags,hiddenOptions:pending.hiddenOptions},token);
+   const result=await studyRequest("practice-progress",{attemptId:pending.attemptId,questionIds:pending.questionIds,answers:pending.answers,currentIndex:pending.currentIndex,version:pending.version,optionOrders:pending.optionOrders,reviewFlags:pending.reviewFlags,fiftyFiftyFlags:pending.fiftyFiftyFlags,hiddenOptions:pending.hiddenOptions,quizSettings:pending.quizSettings},token);
    progress=result.progress;
    }
    // Retain pending record until local restore succeeds.
@@ -53,16 +53,14 @@ export default function ResumeQuizPage(){
  if(studentToken()!==token)throw new Error("Student session changed");
  const matchingOrder=same&&JSON.stringify(quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)))===JSON.stringify(progress.optionOrders);
  const answers=Object.fromEntries(progress.answers.flatMap((a,i)=>a===null?[]:[[i,a]]));
- await dataManager.setUserSetting("practiceMode",true);
- await dataManager.setUserSetting("quizTime",questions.length);
- await dataManager.setUserSetting("retryMode",false);
- await dataManager.setUserSetting("enableDrawing",false);
+ const settings=progress.quizSettings||(matchingOrder?meta?.quizSettings:null)||{practiceMode:true,quizTime:Math.max(1,Math.min(300,questions.length)),retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
+ for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not restore quiz settings");
  if(!matchingOrder){
    if(!await dataManager.setExamData("finalQuiz",questions))throw new Error("Could not recover quiz");
    await dataManager.setFileImageMap(recovered.fileImageMap||{});
  }
  if(!await dataManager.setExamData("examState",{answers,current:progress.currentIndex,review:Array.isArray(progress.reviewFlags)?Object.fromEntries(progress.reviewFlags.flatMap((v,i)=>v?[[i,true]]:[])):matchingOrder?local?.review||{}:{},fiftyFiftyUsed:Array.isArray(progress.hiddenOptions)?Object.fromEntries(progress.hiddenOptions.flatMap((v,i)=>Array.isArray(v)?[[i,v]]:[])):matchingOrder?Object.fromEntries(Object.entries(local?.fiftyFiftyUsed||{}).filter(([,v])=>Array.isArray(v))):{}}))throw new Error("Local state save failed");
- if(!await dataManager.setExamData("examMeta",{startedAt:matchingOrder?meta.startedAt||Date.now():Date.now(),studentAttemptId:progress.attemptId,studentVersion:progress.version,studentSession:fingerprint}))throw new Error("Local metadata save failed");
+ if(!await dataManager.setExamData("examMeta",{startedAt:matchingOrder?meta.startedAt||Date.now():Date.now(),studentAttemptId:progress.attemptId,studentVersion:progress.version,studentSession:fingerprint,quizSettings:settings}))throw new Error("Local metadata save failed");
  if(pending)await dataManager.deleteExamData("studentPending:"+fingerprint+":"+record.attemptId);
  navigate("/exam");
  }catch(e){setMessage(e.message);}finally{setBusy(false);}
