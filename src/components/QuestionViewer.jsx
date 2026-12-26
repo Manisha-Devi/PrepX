@@ -228,10 +228,11 @@ const QuestionViewer = React.memo(function QuestionViewer({
             return (
               <button
                 key={index}
+                type="button"
                 className={`section-nav-item-horizontal ${isActive ? 'active' : ''}`}
                 disabled={!!timer?.disabled}
                 onClick={() => onSectionJump ? onSectionJump(index) : window.jumpToSection && window.jumpToSection(index)}
-                title={`${section.name} (Q${startNum}-${endNum})`}
+                title={`${section.name} (Q${startNum}-${endNum})${timer?.state==="locked"?" — Locked":timer?.state==="waiting"?" — Click to start or resume timer":""}`}
                 aria-current={isActive ? "true" : undefined}
               >
                 <span className="section-nav-name">{section.name}</span>

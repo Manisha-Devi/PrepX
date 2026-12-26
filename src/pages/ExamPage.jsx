@@ -342,13 +342,13 @@ function ExamPage() {
   };
   const sectionTimers=examMeta.mock?.windows?sections.map(section=>{
     const index=sectionOf(examMeta.mock.windows,section.startIndex),status=windowStatus(index);
-    return status?{...status,disabled:switching||status.state==="locked"||(!examMeta.mock.sectionClock&&status.state!=="active")}:null;
+    return status?{...status,disabled:switching||status.state==="locked"}:null;
   }):null;
   const isQuestionLocked=index=>{
     const mock=examMeta.mock;
     if(!mock?.windows)return false;
     const status=windowStatus(sectionOf(mock.windows,index));
-    return !status||status.state==="locked"||(!mock.sectionClock&&status.state!=="active");
+    return !status||status.state==="locked";
   };
   // Jump to section's first question - memoized
   const jumpToSection = useCallback((sectionIndex) => {
@@ -601,7 +601,7 @@ function ExamPage() {
   const syncMock=(submit=false,targetIndex=null)=>{
     const mock=examMeta.mock,owner=studentToken();
     if(!mock)return Promise.resolve(null);
-    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(mock.sectionClock?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
+    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(mock.windows?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
     const job=mockQueue.current.then(async()=>{
       if(!owner||mock.session!==await sessionFingerprint(owner)||studentToken()!==owner)throw new Error("Student session changed");
       const result=await studyRequest("mock-progress",{...payload,version:mockVersion.current},owner);
@@ -642,10 +642,15 @@ function ExamPage() {
     if(direction)while(index>=0&&index<questions.length&&isQuestionLocked(index))index+=direction;
     if(index<0||index>=questions.length||isQuestionLocked(index))return;
     const window=activeMockWindow();
-    if(window&&index>=window.start&&index<window.end){if(mockQuestionAllowed())setCurrent(index);return;}
-    if(!examMeta.mock.sectionClock||!mockQuestionAllowed())return;
+    if(window&&index>=window.start&&index<window.end){if(!submitting.current&&!switchPending.current)setCurrent(index);return;}
+    // Clicking any non-expired section tab requests an authoritative timer switch.
+    // The current section stays unchanged until the server confirms the new clock.
     switchPending.current=true;setSwitching(true);
-    syncMock(false,index).catch(()=>{windowAlert("Could not switch section. Check your connection and try again.");}).finally(()=>{switchPending.current=false;setSwitching(false);});
+    syncMock(false,index).then(result=>{
+      if(result?.record)return;
+      if(!result?.progress?.mock?.sectionClock)throw new Error("Section switch is unavailable on the current server.");
+      if(result.progress.currentIndex!==index)throw new Error("The selected section could not be opened. It may have expired.");
+    }).catch(error=>{windowAlert(error.message||"Could not switch section. Check your connection and try again.");}).finally(()=>{switchPending.current=false;setSwitching(false);});
   };
   const windowAlert=message=>globalThis.alert(message);
   useEffect(()=>{
@@ -657,7 +662,7 @@ function ExamPage() {
     return()=>{active=false;clearTimeout(t);window.removeEventListener("online",save);};
   },[examReady,examMeta,questions,answers,review,current]);
   useEffect(()=>{
-    if(!examReady||!examMeta.mock?.windows||timeLeft===0)return;
+    if(!examReady||!examMeta.mock?.windows||timeLeft===0||switchPending.current)return;
     const w=activeMockWindow();
     if(w&&(current<w.start||current>=w.end)){
       if(!examMeta.mock.sectionClock){setCurrent(w.start);return;}
