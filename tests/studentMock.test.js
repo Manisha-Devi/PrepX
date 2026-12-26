@@ -78,6 +78,14 @@ test("mock deadline, section locks, isolation and idempotent scoring",async()=>{
   assert.equal(lp.currentIndex,1);assert.equal(lp.mock.sectionClock.active,1);assert.ok(lp.mock.sectionClock.remainingMs[0]>0&&lp.mock.sectionClock.remainingMs[0]<=45000);assert.equal(lp.answers[0],0);
   const back=await request("mock-progress",{...click,version:1,currentIndex:0,sourceSection:1,answers:[1,0]},e.token);assert.equal(back.status,200);
   const bp=(await back.json()).progress;assert.equal(bp.mock.sectionClock.active,0);assert.equal(bp.mock.sectionClock.remainingMs[0],lp.mock.sectionClock.remainingMs[0]);assert.deepEqual(bp.answers,[0,0]);
+  const f=await register("pause@example.com");
+  const pa=(await (await request("mock-start",{...config,sectionTiming:"switchable"},f.token)).json()).progress;
+  const pp=await request("mock-progress",{attemptId:pa.attemptId,version:0,answers:[0,null],reviewFlags:[true,false],currentIndex:0,sourceSection:0,pause:true,submit:false},f.token);
+  assert.equal(pp.status,200);const paused=(await pp.json()).progress;assert.ok(paused.pausedAt);assert.ok(paused.remainingMs>0);assert.deepEqual(paused.answers,[0,null]);
+  const stored=data.activeExams[f.user.id][pa.attemptId];stored.pausedAt-=180000;stored.startedAt-=180000;stored.deadline-=180000;stored.mock.sectionClock.since-=180000;
+  const savedStudy=await (await request("study",undefined,f.token)).json();assert.equal(savedStudy.activeExams[0].remainingMs,paused.remainingMs);
+  const resumedPause=await (await request("mock-resume/"+pa.attemptId,undefined,f.token)).json();
+  assert.equal(resumedPause.progress.pausedAt,undefined);assert.equal(resumedPause.progress.version,paused.version+1);assert.ok(Math.abs(resumedPause.progress.deadline-resumedPause.serverNow-paused.remainingMs)<1000);assert.deepEqual(resumedPause.progress.answers,[0,null]);
   const study=await (await request("study",undefined,a.token)).json();
   assert.equal(study.activeExams.length,0);assert.equal(study.history.length,2);
   assert.equal(study.history.find(r=>r.attemptId===second.attemptId).skipped,2);
