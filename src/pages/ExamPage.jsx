@@ -7,7 +7,7 @@ import QuestionViewer from '../components/QuestionViewer';
 import QuestionNavigator from '../components/QuestionNavigator';
 import DrawingOverlay from '../components/DrawingOverlay';
 import dataManager from '../utils/dataManager';
-import {createProgressSync,studentToken,sessionFingerprint,studyRequest,queuePracticeSubmission,retryPracticeSubmission} from "../services/studentStudyApi";
+import {createProgressSync,studentToken,sessionFingerprint,studyRequest,queuePracticeSubmission,retryPracticeSubmission,pauseMockOnExit} from "../services/studentStudyApi";
 import '../styles/ExamPage.css';
 import { storeData, getData, openDb } from '../utils/indexedDB';
 
@@ -92,6 +92,7 @@ function ExamPage() {
   const mockQueue=useRef(Promise.resolve());
   const mockVersion=useRef(0);
   const switchPending=useRef(false), navigateQuestionRef=useRef(null), liveCurrent=useRef(0);
+  const pauseExitRef=useRef(null),pageHideRef=useRef(null),leavingMock=useRef(false);
   const [switching,setSwitching]=useState(false);
   const submitting = useRef(false);
   const pendingSyncTimer = useRef(null);
@@ -165,9 +166,26 @@ function ExamPage() {
         // Restore other state variables from savedState as necessary
       }
       const startedAt = Number(savedMeta?.startedAt);
-      const restoredMeta = Number.isFinite(startedAt) && startedAt > 0
+      let restoredMeta = Number.isFinite(startedAt) && startedAt > 0
         ? { ...savedMeta, startedAt }
         : { ...savedMeta, startedAt: Date.now() };
+      if(restoredMeta.mock){
+        // Reload/return must use the server's current deadline and saved section clocks.
+        try{
+          const owner=studentToken(),fingerprint=await sessionFingerprint(owner);
+          if(!owner||fingerprint!==restoredMeta.mock.session)throw new Error("Student session changed");
+          const recovered=await studyRequest("mock-resume/"+encodeURIComponent(restoredMeta.mock.attemptId),undefined,owner);
+          if(recovered.record){await dataManager.setExamResults("mockCloud:"+restoredMeta.mock.attemptId,recovered.record);navigate("/history",{replace:true});return;}
+          const p=recovered.progress,remoteQuestions=recovered.questions;
+          if(!p||!Array.isArray(remoteQuestions)||!remoteQuestions.length)throw new Error("Saved mock unavailable");
+          const remoteAnswers=Object.fromEntries(p.answers.flatMap((a,i)=>a===null?[]:[[i,a]]));
+          const remoteReview=Object.fromEntries(p.reviewFlags.flatMap((v,i)=>v?[[i,true]]:[]));
+          const remoteState={answers:remoteAnswers,review:remoteReview,current:p.currentIndex,fiftyFiftyUsed:{}};
+          restoredMeta={...restoredMeta,startedAt:Date.now()-(recovered.serverNow-p.startedAt),mock:{...p.mock,attemptId:p.attemptId,session:fingerprint,serverVersion:p.version,deadline:p.deadline,serverOffset:recovered.serverNow-Date.now()}};
+          setQuestions(remoteQuestions);setAnswers(remoteAnswers);setReview(remoteReview);setCurrent(p.currentIndex);setCurrentQuestionIndex(p.currentIndex);setFiftyFiftyUsed({});setPracticeMode(false);setQuizTime(p.mock.duration);
+          if(!await dataManager.setExamData("finalQuiz",remoteQuestions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",remoteState))throw new Error("Could not restore saved mock");
+        }catch(error){alert(error.message||"Could not restore mock. Please resume again.");navigate("/resume",{replace:true});return;}
+      }
       if(!restoredMeta.mock&&!restoredMeta.quizSettings){
         restoredMeta.quizSettings={practiceMode:!!practiceMode,quizTime:Math.max(1,Math.min(300,Math.trunc(Number(quizTime)||60))),retryMode:!!retryMode,enableDrawing:!!enableDrawing,shuffleAnswerOptions:!!(await dataManager.getUserSetting("shuffleAnswerOptions",false))};
       }
@@ -539,14 +557,18 @@ function ExamPage() {
     const handlePopState = (event) => {
       event.preventDefault();
 
-      // Always redirect to UploadPage when back is pressed
+      // Save and pause a mock before leaving; ordinary quizzes keep their existing back action.
+      if(pauseExitRef.current){pauseExitRef.current();return;}
       navigate('/', { replace: true });
     };
 
+    const onPageHide=()=>pageHideRef.current?.();
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('pagehide',onPageHide);
 
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('pagehide',onPageHide);
     };
   }, [navigate]);
 
@@ -598,10 +620,10 @@ function ExamPage() {
 
   const activeMockWindow=()=>examMeta.mock?.sectionClock?examMeta.mock.windows[currentClock()?.active]:examMeta.mock?.windows?.find(w=>Date.now()-examMeta.startedAt>=w.from*60000&&Date.now()-examMeta.startedAt<w.to*60000);
   const mockQuestionAllowed=()=>!switchPending.current&&(!examMeta.mock?.windows||!!(activeMockWindow()&&current>=activeMockWindow().start&&current<activeMockWindow().end));
-  const syncMock=(submit=false,targetIndex=null)=>{
+  const syncMock=(submit=false,targetIndex=null,pause=false)=>{
     const mock=examMeta.mock,owner=studentToken();
     if(!mock)return Promise.resolve(null);
-    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(mock.windows?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
+    const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(pause?{pause:true}:{}),...(mock.windows?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
     const job=mockQueue.current.then(async()=>{
       if(!owner||mock.session!==await sessionFingerprint(owner)||studentToken()!==owner)throw new Error("Student session changed");
       const result=await studyRequest("mock-progress",{...payload,version:mockVersion.current},owner);
@@ -609,7 +631,7 @@ function ExamPage() {
         mockVersion.current=result.progress.version;
         const saved=await dataManager.getExamData("examMeta");
         const remote=result.progress,clock=remote.mock?.sectionClock;
-        if(saved?.mock?.attemptId===mock.attemptId)await dataManager.setExamData("examMeta",{...saved,mock:{...saved.mock,serverVersion:mockVersion.current,...(clock?{sectionClock:clock}:{})}});
+        if(saved?.mock?.attemptId===mock.attemptId)await dataManager.setExamData("examMeta",{...saved,mock:{...saved.mock,serverVersion:mockVersion.current,...(clock?{sectionClock:clock}:{}),...(remote.pausedAt?{pausedAt:remote.pausedAt,remainingMs:remote.remainingMs}:{})}});
         if(clock){
           setExamMeta(old=>old.mock?.attemptId===mock.attemptId&&!sameJson(old.mock.sectionClock,clock)?{...old,mock:{...old.mock,sectionClock:clock}}:old);
           const active=mock.windows[clock.active],oldIndex=liveCurrent.current;
@@ -636,6 +658,24 @@ function ExamPage() {
     mockQueue.current=job.catch(()=>{});
     return job;
   };
+  pauseExitRef.current=examReady&&examMeta.mock?async()=>{
+    if(submitting.current||leavingMock.current)return;
+    if(switchPending.current){window.history.pushState(null,null,window.location.pathname);return;}
+    leavingMock.current=true;switchPending.current=true;setSwitching(true);
+    try{
+      const result=await syncMock(false,null,true);
+      if(!result?.record&&!result?.progress?.pausedAt)throw new Error("Server did not confirm the timer pause.");
+      await dataManager.setExamData("examState",{answers,review,current:result.progress?.currentIndex??current,fiftyFiftyUsed});
+      navigate(result.record?"/history":"/",{replace:true});
+    }catch(error){
+      leavingMock.current=false;switchPending.current=false;setSwitching(false);
+      window.history.pushState(null,null,window.location.pathname);
+      alert(error.message||"Could not pause mock. Please check your connection and try again.");
+    }
+  }:null;
+  pageHideRef.current=examReady&&examMeta.mock?()=>{
+    if(!submitting.current&&!leavingMock.current)pauseMockOnExit(examMeta.mock.attemptId,mockVersion.current);
+  }:null;
   navigateQuestionRef.current=(index,direction=0)=>{
     if(submitting.current||switchPending.current)return;
     if(!examMeta.mock?.windows){if(index>=0&&index<questions.length)setCurrent(index);return;}
@@ -656,7 +696,7 @@ function ExamPage() {
   useEffect(()=>{
     if(!examReady||!examMeta.mock||submitting.current)return;
     let active=true;
-    const save=()=>{if(!active||submitting.current||switchPending.current)return;syncMock().then(r=>{if(active)setSyncStatus(r?.record?"Cloud submitted":"Mock progress saved");}).catch(()=>{if(active)setSyncStatus("Mock not synced — server deadline still applies");});};
+    const save=()=>{if(!active||submitting.current||switchPending.current||leavingMock.current)return;syncMock().then(r=>{if(active)setSyncStatus(r?.record?"Cloud submitted":"Mock progress saved");}).catch(()=>{if(active)setSyncStatus("Mock not synced — server deadline still applies");});};
     const t=setTimeout(save,200);
     window.addEventListener("online",save);
     return()=>{active=false;clearTimeout(t);window.removeEventListener("online",save);};
@@ -706,7 +746,7 @@ function ExamPage() {
     }
   }, [answers, review, navigate, questions, current, practiceMode, examMeta,fiftyFiftyUsed]);
 
-  useEffect(()=>{if(examReady&&examMeta.mock&&timeLeft===0&&!submitting.current)handleSubmit(true);},[examReady,examMeta.mock,timeLeft,handleSubmit]);
+  useEffect(()=>{if(examReady&&examMeta.mock&&timeLeft===0&&!submitting.current&&!leavingMock.current)handleSubmit(true);},[examReady,examMeta.mock,timeLeft,handleSubmit]);
   useEffect(()=>{if(examReady&&!practiceMode&&!examMeta.mock&&tabLeaveWarnings>=3&&!submitting.current)handleSubmit(true);},[examReady,practiceMode,examMeta.mock,tabLeaveWarnings,handleSubmit]);
 
   const handleClear = useCallback(() => {

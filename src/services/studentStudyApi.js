@@ -160,3 +160,9 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
  if(writes.some(v=>!v))throw new Error("Local quiz setup failed");
  return true;
 }
+
+// Best-effort server pause on page close; the Incomplete screen also pauses saved attempts.
+export function pauseMockOnExit(attemptId,version,owner=studentToken()){
+ if(!owner||studentToken()!==owner)return;
+ fetch(base+"/api/auth/mock-pause",{method:"POST",headers:{"Authorization":"Bearer "+owner,"Content-Type":"application/json"},body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
+}
