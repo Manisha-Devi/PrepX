@@ -1,7 +1,7 @@
 import StudentBookmark from "../components/StudentBookmark";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { MathJaxContext } from 'better-react-mathjax';
+import {safeQuestionImage,escapeHtmlAttribute} from "../utils/questionHtml";
 import { useSwipeable } from 'react-swipeable';
 import QuestionViewer from '../components/QuestionViewer';
 import QuestionNavigator from '../components/QuestionNavigator';
@@ -222,9 +222,9 @@ function ExamPage() {
         for (const jsonName of possibleJsonNames) {
           try {
             imageData = await dataManager.getImageFromJSONImagesStore(jsonName, imageName);
-            if (imageData) {
+            if (safeQuestionImage(imageData)) {
               console.log(`✅ Found missing image ${imageName} in ${jsonName}`);
-              img.src = imageData;
+              img.src = safeQuestionImage(imageData);
               img.removeAttribute('data-missing-image');
               break;
             }
@@ -869,12 +869,12 @@ function ExamPage() {
                 '';
       
       if (src) {
-        console.log(`✅ Found image for ID: ${id}`);
-        return `<img id="${id}" src="${src}" alt="${id}" style="max-width: 100%; height: auto;" />`;
+        console.log(`✅ Found image for ID: ${escapeHtmlAttribute(id)}`);
+        return `<img id="${escapeHtmlAttribute(id)}" src="${escapeHtmlAttribute(safeQuestionImage(src))}" alt="${escapeHtmlAttribute(id)}" style="max-width: 100%; height: auto;" />`;
       } else {
-        console.warn(`❌ No image found for ID: ${id}`);
+        console.warn(`❌ No image found for ID: ${escapeHtmlAttribute(id)}`);
         // Try to fetch from IndexedDB as fallback
-        return `<img id="${id}" src="" alt="${id}" data-missing-image="${id}" style="max-width: 100%; height: auto; border: 1px dashed #ccc;" />`;
+        return `<img id="${escapeHtmlAttribute(id)}" src="" alt="${escapeHtmlAttribute(id)}" data-missing-image="${escapeHtmlAttribute(id)}" style="max-width: 100%; height: auto; border: 1px dashed #ccc;" />`;
       }
     });
   }, [imageMap]);

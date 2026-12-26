@@ -1,3 +1,4 @@
+import {sanitizeQuestionHtml} from "../utils/questionHtml";
 import React, { useCallback, useState } from 'react';
 import { InlineMath, BlockMath } from 'react-katex';
 import 'katex/dist/katex.min.css';
@@ -25,7 +26,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
         const beforeText = currentText.substring(0, startIndex);
         if (beforeText.trim()) {
           parts.push(
-            <span key={key++} dangerouslySetInnerHTML={{ __html: beforeText }} />
+            <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeText) }} />
           );
         }
       }
@@ -33,7 +34,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
       // Add math content
       const mathContent = currentText.substring(startIndex + 2, endIndex);
       try {
-        parts.push(<BlockMath key={key++} math={mathContent} />);
+        parts.push(<BlockMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />);
       } catch (error) {
         parts.push(<span key={key++}>{`$$${mathContent}$$`}</span>);
       }
@@ -54,7 +55,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
         const beforeText = currentText.substring(0, startIndex);
         if (beforeText.trim()) {
           parts.push(
-            <span key={key++} dangerouslySetInnerHTML={{ __html: beforeText }} />
+            <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeText) }} />
           );
         }
       }
@@ -62,7 +63,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
       // Add math content
       const mathContent = currentText.substring(startIndex + 1, endIndex);
       try {
-        parts.push(<InlineMath key={key++} math={mathContent} />);
+        parts.push(<InlineMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />);
       } catch (error) {
         parts.push(<span key={key++}>{`$${mathContent}$`}</span>);
       }
@@ -74,7 +75,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
     // Add any remaining text
     if (currentText.trim()) {
       parts.push(
-        <span key={key++} dangerouslySetInnerHTML={{ __html: currentText }} />
+        <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(currentText) }} />
       );
     }
 

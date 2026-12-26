@@ -1,3 +1,4 @@
+import {revokeStoredStudentSession} from "../services/studentStudyApi";
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { storeImage } from "../utils/indexedDB";
@@ -383,6 +384,7 @@ function UploadPage() {
   const clearAllData = async () => {
     try {
       // Clear localStorage
+      await revokeStoredStudentSession().catch(()=>{});
       localStorage.clear();
 
       // Clear IndexedDB

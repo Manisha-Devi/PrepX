@@ -1,3 +1,4 @@
+import {safeQuestionImage,escapeHtmlAttribute} from "../utils/questionHtml";
 import StudentBookmark from "../components/StudentBookmark";
 import {studentToken,sessionFingerprint,startHistoryRetake,studyRequest,loadStudy} from "../services/studentStudyApi";
 
@@ -113,7 +114,7 @@ function ResultPage() {
       
       if (imageData) {
         // Replace the img tag with the actual image data
-        const newImgTag = match[0].replace(/id=['"][^'"]*['"]/, `src="${imageData}"`);
+        const newImgTag = match[0].replace(/id=['"][^'"]*['"]/, `src="${escapeHtmlAttribute(safeQuestionImage(imageData))}"`);
         processedText = processedText.replace(match[0], newImgTag);
         console.log(`✅ Replaced image reference for ${imageName}`);
       } else {
