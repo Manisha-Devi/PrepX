@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 const browser=await chromium.launch({headless:true});
 const now=Date.now(),qid="visual-test-q1";
-const question={questionId:qid,question:"Which number is even?",options:["1","2","3","5"],answer:1,subject:"Mathematics",section:"Math",topic:"Numbers",level:0,explanation:"2 is divisible by 2."};
+const question={questionId:qid,question:"<b>Which number is even?</b> $2+2$ <img id='diagram.png' alt='Diagram'> <img src='javascript:alert(1)' onerror='window.__quizXss=1'> <script>window.__quizXss=2</script> <a href='javascript:alert(2)'>Link text</a> <span style='background-image:url(https://example.invalid/pixel)'>Styled</span>",options:["1","2","3","5"],answer:1,subject:"Mathematics",section:"Math",topic:"Numbers",level:0,explanation:"2 is divisible by 2."};
 const quizSettings={practiceMode:true,quizTime:10,retryMode:false,enableDrawing:false,shuffleAnswerOptions:true};
 const result={attemptId:"visual-attempt",mode:"practice",quizSettings,completedAt:now,total:10,answered:9,correct:6,wrong:3,skipped:1,accuracy:66.67,scorePercent:60,scoreVerified:true,breakdown:[{subject:"Mathematics",topic:"Numbers",total:10,correct:6,wrong:3,skipped:1}],difficulty:[{level:"Easy",total:10,correct:6,wrong:3,skipped:1}]};
 const mock={attemptId:"visual-mock",mode:"mock",questionIds:[qid],answers:[null],reviewFlags:[false],updatedAt:now,deadline:now+1200000,pausedAt:now,remainingMs:1200000};
 const user={id:"visual-user",name:"Sample Student",email:"student@example.test",verified:true};
+const imageData="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHVQAAAAASUVORK5CYII=";
+const sessionId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",cookieValue="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const settings=dark=>({practice:true,drawing:false,shuffle:true,retry:false,dark,bold:false});
 const study={history:[result],activeExams:[mock],bookmarks:[],wrongQuestions:[]};
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
@@ -20,6 +22,10 @@ try{
   let loginRequests=0;
   await context.route("**/api/**",async route=>{
    const url=new URL(route.request().url()),path=url.pathname;
+   if(path.startsWith("/api/auth/")){
+    const h=await route.request().allHeaders();assert.equal(h["x-vn-client"],"cookie");assert.equal(h.authorization,undefined);
+    if(!["/api/auth/login"].includes(path)){assert.equal(h["x-vn-session"],sessionId);assert.ok((h.cookie||"").includes("__Secure-vn_session="+cookieValue));}
+   }
    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
    if(path==="/api/auth/practice-progress"){
     const body=route.request().postDataJSON();progressRequests.push(body);
@@ -39,18 +45,21 @@ try{
    }
    const responses={
     "/api/auth/mock-pause-incomplete":{activeExams:[mock]},
-    "/api/auth/login":{user,token:"visual-smoke-token"},"/api/auth/me":{user},"/api/auth/settings":{settings:settings(dark)},"/api/auth/devices":{devices:[]},
+    "/api/auth/login":{user,sessionId},"/api/auth/me":{user},"/api/auth/settings":{settings:settings(dark)},"/api/auth/devices":{devices:[]},
     "/api/auth/study":{...study,history:[...study.history,...(completedPractice?[completedPractice]:[])],activeExams:[...study.activeExams,...(savedPractice?[savedPractice]:[])]},"/api/auth/revision":{items:[{questionId:qid,stage:1,status:"due",calendarStatus:"today",dueAt:now-1000,question}],counts:{today:1,overdue:0,upcoming:0,completed:0}},
     "/api/auth/bookmarks":{total:1,items:[{questionId:qid,question,savedAt:now}]},
     "/api/auth/wrong-questions":{total:1,items:[{questionId:qid,question,wrongCount:2,mastered:false,lastWrongAnswer:0}]},
-    "/api/question-bank/select":{questions:[question],fileImageMap:{}},"/api/question-bank":{files:[{filename:"Math",questionCount:50,levelCounts:{0:50,1:0,2:0},metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}]}
+    "/api/question-bank/select":{questions:[question],fileImageMap:{"Math.json":[{name:"diagram.png",data:imageData}]}},"/api/question-bank":{files:[{filename:"Math",questionCount:50,levelCounts:{0:50,1:0,2:0},metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}]}
    };
-   return route.fulfill({status:responses[path]?200:404,headers,contentType:"application/json",body:JSON.stringify(responses[path]||{error:"Not mocked"})});
+   return route.fulfill({status:responses[path]?200:404,headers:{...headers,...(path==="/api/auth/login"?{"Set-Cookie":"__Secure-vn_session="+cookieValue+"; Path=/api/auth; HttpOnly; Secure; SameSite=Strict"}:{})},contentType:"application/json",body:JSON.stringify(responses[path]||{error:"Not mocked"})});
   });
   const page=await context.newPage();
   const errors=[];page.on("pageerror",err=>errors.push(err.message));
   // Quick Practice must not reserve space or render account navigation.
-  await page.goto("http://127.0.0.1:4173/login");
+  const loginPage=await page.goto("http://127.0.0.1:4173/login");
+  assert.match(loginPage.headers()["content-security-policy"],/script-src 'self';/);
+  assert.equal(loginPage.headers()["x-frame-options"],"DENY");
+  assert.equal(await page.evaluate(()=>{const s=document.createElement("script");s.textContent="window.__cspProbe=1";document.body.append(s);s.remove();return window.__cspProbe;}),undefined);
 
   await page.getByRole("link",{name:/Quick Practice/}).click();
   await page.locator(".vn-exam-panel").waitFor({state:"visible"});
@@ -76,6 +85,9 @@ try{
   await page.waitForURL("http://127.0.0.1:4173/");
   await page.getByText("Welcome, Sample Student",{exact:true}).waitFor();
   assert.equal(loginRequests,1,"Login must call the account API once");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session")),"cookie:"+sessionId);
+  assert.ok((await context.cookies()).some(c=>c.name==="__Secure-vn_session"&&c.httpOnly&&c.secure&&c.sameSite==="Strict"));
+  assert.ok(!(await page.evaluate(()=>document.cookie)).includes(cookieValue));
   assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),1,"Logged-in home must show account navigation");
   assert.equal(await page.locator(".vn-exam-panel").count(),0);
   const folders=page.locator(".vn-home-folder-button");
@@ -105,7 +117,15 @@ try{
   await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
   await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
-  await page.waitForURL("**/exam");const firstProgress=(await sync).postDataJSON();
+  await page.waitForURL("**/exam");
+  await page.locator(".katex").first().waitFor({state:"visible"});
+  assert.equal(await page.evaluate(()=>window.__quizXss),undefined);
+  assert.equal(await page.locator("img[onerror],script:not([src]),a[href^=javascript],span[style*=background-image]").count(),0);
+  assert.ok(await page.getByText("Which number is even?",{exact:true}).first().isVisible());
+  const diagram=page.locator('img[src^="data:image/png;base64,"]').first();
+  await diagram.waitFor({state:"visible"});
+  assert.equal(await diagram.getAttribute("src"),imageData);
+  const firstProgress=(await sync).postDataJSON();
   const correctIndex=firstProgress.optionOrders[0].indexOf(question.answer);
   assert.ok(correctIndex>=0,"Shuffled options must preserve the canonical answer");
   await page.getByLabel("Option "+String.fromCharCode(65+correctIndex),{exact:true}).click();

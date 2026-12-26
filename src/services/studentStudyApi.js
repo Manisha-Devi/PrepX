@@ -1,16 +1,64 @@
 import dataManager from "../utils/dataManager";
-const base=(import.meta.env.VITE_API_BASE_URL||"https://vidyaneer.onvoroa.com").replace(/\/$/,"");
 const key="vidyaneer.student.session";
+const markerPrefix="cookie:";
+const isMarker=value=>typeof value==="string"&&/^cookie:[a-f0-9]{64}$/.test(value);
 export function studentToken(){return sessionStorage.getItem(key)||localStorage.getItem(key);}
+export function clearStudentSession(){sessionStorage.removeItem(key);localStorage.removeItem(key);}
+function storeMarker(id,remember){
+ if(!/^[a-f0-9]{64}$/.test(id||""))throw new Error("Secure session response invalid.");
+ clearStudentSession();(remember?localStorage:sessionStorage).setItem(key,markerPrefix+id);
+}
+function cookieHeaders(owner){
+ return {"Content-Type":"application/json","X-VN-Client":"cookie",...(isMarker(owner)?{"X-VN-Session":owner.slice(markerPrefix.length)}:{})};
+}
+async function requestAuth(path,body,owner,legacyToken){
+ const response=await fetch("/api/auth/"+path,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",headers:{...cookieHeaders(owner),...(legacyToken?{Authorization:"Bearer "+legacyToken}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
+ const isJson=response.headers.get("content-type")?.includes("application/json");
+ if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Student service unavailable ("+response.status+")");error.status=response.status;throw error;}
+ if(response.status===204)return null;
+ if(!isJson)throw new Error("Secure student service unavailable. Check API proxy deployment.");
+ return response.json();
+}
+export async function accountRequest(path,body,owner){
+ if(owner&&!isMarker(owner))throw new Error("Secure session upgrade pending. Reopen the app when online.");
+ return requestAuth(path,body,owner);
+}
+export async function startStudentSession(path,body){
+ const data=await requestAuth(path,body);
+ if(!/^[a-f0-9]{64}$/.test(data?.sessionId||""))throw new Error("Secure session service unavailable. Check backend deployment.");
+ // Confirm the cookie actually arrived; never store the bearer token.
+ await requestAuth("me",undefined,markerPrefix+data.sessionId);
+ storeMarker(data.sessionId,body.remember===true);return data;
+}
+export async function migrateStudentSession(){
+ const owner=studentToken();
+ if(!owner||isMarker(owner)||navigator.onLine===false)return;
+ if(!/^[a-f0-9]{64}$/.test(owner))return;
+ const fingerprint=await sessionFingerprint(owner),marker=markerPrefix+fingerprint;
+ const remember=localStorage.getItem(key)===owner;
+ try{
+  // Handles a prior migration whose response was lost after cookie confirmation.
+  try{await requestAuth("me",undefined,marker);}
+  catch(error){
+   if(error.status!==401)throw error;
+   const data=await requestAuth("session-cookie",{remember},undefined,owner);
+   if(data.sessionId!==fingerprint)throw new Error("Session migration mismatch.");
+   await requestAuth("me",undefined,marker);
+  }
+  if(studentToken()===owner)storeMarker(fingerprint,remember);
+ }catch(error){if(error.status===401&&studentToken()===owner)clearStudentSession();else console.warn("Secure session upgrade deferred");}
+}
+export async function revokeStoredStudentSession(){
+ const owner=studentToken();
+ try{if(isMarker(owner))await requestAuth("logout",{},owner);}
+ finally{clearStudentSession();}
+}
 export async function studyRequest(path,body,expectedToken=studentToken()){
  if(!expectedToken||studentToken()!==expectedToken) throw new Error("Student session changed");
- const response=await fetch(base+"/api/auth/"+path,{method:body===undefined?"GET":"POST",headers:{"Authorization":"Bearer "+expectedToken,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
+ if(!isMarker(expectedToken))throw new Error("Secure session upgrade pending. Reopen the app when online.");
+ const data=await requestAuth(path,body,expectedToken);
  if(studentToken()!==expectedToken) throw new Error("Student session changed");
- const isJson=response.headers.get("content-type")?.includes("application/json");
- if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Study sync failed ("+response.status+")");error.status=response.status;throw error;}
- if(response.status===204)return null;
- if(!isJson)throw new Error("Student service returned an invalid response. Check server deployment.");
- return response.json();
+ return data;
 }
 // Recover completed submissions retained on this device for the current session.
 let studyLoad=null;
@@ -81,7 +129,7 @@ export function createProgressSync(attemptId,questionIds,initialVersion=0,option
  }};
 }
 
-export async function sessionFingerprint(value=studentToken()){if(!value)return null;return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,"0")).join("");}
+export async function sessionFingerprint(value=studentToken()){if(!value)return null;if(isMarker(value))return value.slice(markerPrefix.length);return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,"0")).join("");}
 
 export async function readPendingPractice(attemptId){const fingerprint=await sessionFingerprint();if(!fingerprint)return null;return dataManager.getExamData('studentPending:'+fingerprint+':'+attemptId);}
 
@@ -163,8 +211,8 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
 
 // Best-effort server pause on page close; the Incomplete screen also pauses saved attempts.
 export function pauseMockOnExit(attemptId,version,owner=studentToken()){
- if(!owner||studentToken()!==owner)return;
- fetch(base+"/api/auth/mock-pause",{method:"POST",headers:{"Authorization":"Bearer "+owner,"Content-Type":"application/json"},body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
+ if(!isMarker(owner)||studentToken()!==owner)return;
+ fetch("/api/auth/mock-pause",{method:"POST",credentials:"same-origin",cache:"no-store",headers:cookieHeaders(owner),body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
 }
 
 // One completed quiz card per original quiz; every attempt is retained for review.

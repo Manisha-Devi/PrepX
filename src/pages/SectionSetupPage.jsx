@@ -1,3 +1,4 @@
+import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { studentToken, studyRequest } from '../services/studentStudyApi';
@@ -741,7 +742,7 @@ function SectionSetupPage() {
 
             <div className="modal-body">
               <img
-                src={modalImages[modalIndex]?.data}
+                src={safeQuestionImage(modalImages[modalIndex]?.data)||undefined}
                 alt={modalImages[modalIndex]?.name}
                 className="modal-image"
               />

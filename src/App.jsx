@@ -14,7 +14,7 @@ import BookmarksPage from './pages/BookmarksPage';
 import WrongQuestionsPage from './pages/WrongQuestionsPage';
 import SubmissionRecovery from './components/SubmissionRecovery';
 import StudentHome from './pages/StudentHome';
-import { studentToken } from './services/studentStudyApi';
+import { studentToken, migrateStudentSession } from './services/studentStudyApi';
 import StudentDashboard from './pages/StudentDashboard';
 import QuizHistoryPage from './pages/QuizHistoryPage';
 import MockTestSetup from './pages/MockTestSetup';
@@ -40,6 +40,7 @@ function App() {
         
         // Initialize IndexedDB with default settings
         await dataManager.initializeApp();
+        await migrateStudentSession();
         
         console.log('Application initialized successfully - using IndexedDB exclusively');
       } catch (error) {

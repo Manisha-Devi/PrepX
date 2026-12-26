@@ -4,16 +4,7 @@ import "./StudentAccount.css";
 import StudentIcon from "../components/StudentIcon";
 import {StudentHeader} from "../components/StudentNavigation";
 import "./StudentDashboard.css";
-const base=(import.meta.env.VITE_API_BASE_URL||"https://vidyaneer.onvoroa.com").replace(/\/$/,"");
-async function api(path,body,token){
- const res=await fetch(base+"/api/auth/"+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
- if(res.status!==204&&!res.headers.get("content-type")?.includes("application/json"))throw new Error("Student service unavailable. Please check server deployment.");
- const data=res.status===204?{}:await res.json();
- if(!res.ok)throw new Error(data.error||"Request failed");
- return data;
-}
-const key="vidyaneer.student.session";
-function token(){return sessionStorage.getItem(key)||localStorage.getItem(key);}
+import {accountRequest as api,studentToken as token,startStudentSession,clearStudentSession} from "../services/studentStudyApi";
 export default function StudentAccount(){
  const {pathname,hash}=useLocation(),navigate=useNavigate();
  const profile=pathname==="/profile",reset=pathname==="/reset-password",verify=pathname==="/verify-email",signup=pathname==="/signup",forgot=pathname==="/forgot-password";
@@ -25,9 +16,9 @@ export default function StudentAccount(){
  if(verify){await api("verify-email",{token:linkToken});setMessage("Email verified. You can now log in.");}
  else if(reset){await api("reset-password",{token:linkToken,password});setMessage("Password updated. Please log in.");}
  else if(forgot){await api("forgot-password",{email});setMessage("If eligible, a reset email will be sent.");}
- else {const d=await api(signup?"register":"login",{name,email,password,remember});localStorage.removeItem(key);sessionStorage.removeItem(key);(remember?localStorage:sessionStorage).setItem(key,d.token);navigate("/");}
+ else {await startStudentSession(signup?"register":"login",{name,email,password,remember});navigate("/");}
  }catch(e){setMessage(e.message);}finally{setBusy(false);}}
- async function logout(){setBusy(true);try{await api("logout",{},token());localStorage.removeItem(key);sessionStorage.removeItem(key);navigate("/login");}catch(e){setMessage(e.message);}finally{setBusy(false);}}
+ async function logout(){setBusy(true);try{await api("logout",{},token());clearStudentSession();navigate("/login");}catch(e){setMessage(e.message);}finally{setBusy(false);}}
  const history=study?.history||[],scored=history.filter(r=>r.scoreVerified),correct=scored.reduce((n,r)=>n+(r.correct||0),0),attempted=scored.reduce((n,r)=>n+(r.correct||0)+(r.wrong||0),0);
  const day=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}),dates=new Set(history.map(r=>day(r.completedAt)));let streak=0,now=Date.now();if(!dates.has(day(now)))now-=86400000;while(dates.has(day(now-streak*86400000)))streak++;
  return <main className={"vn-account "+(profile?"vn-profile ":"vn-auth ")+(dark?"vn-dark":"")}>{profile?<StudentHeader title="My Profile" icon="user" dark={dark} onTheme={()=>setDark(!dark)}/>:<><header className="vn-auth-top"><Link className="vn-auth-back" to="/" aria-label="Back to Home"><StudentIcon name="arrowLeft" size={20}/></Link><button type="button" onClick={()=>setDark(!dark)} aria-label="Toggle theme"><StudentIcon name={dark?"sun":"moon"}/></button></header><section className="vn-brand"><div className="vn-brand-icon"><StudentIcon name="cap" size={38}/></div><h1>Vidya Neer</h1><p>Learn. Practice. Achieve.</p></section></>}<section className="vn-panel">

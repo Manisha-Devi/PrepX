@@ -1,3 +1,4 @@
+import {sanitizeQuestionHtml} from "../utils/questionHtml";
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { InlineMath, BlockMath } from 'react-katex';
@@ -153,14 +154,14 @@ const QuestionViewer = React.memo(function QuestionViewer({
       if (startIndex > 0) {
         const beforeMath = currentText.substring(0, startIndex);
         parts.push(
-          <span key={key++} dangerouslySetInnerHTML={{ __html: beforeMath }} />
+          <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeMath) }} />
         );
       }
 
       // Add display math
       const mathContent = currentText.substring(startIndex + 2, endIndex);
       parts.push(
-        <BlockMath key={key++} math={mathContent} />
+        <BlockMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
       );
 
       // Continue with remaining text
@@ -178,14 +179,14 @@ const QuestionViewer = React.memo(function QuestionViewer({
       if (startIndex > 0) {
         const beforeMath = currentText.substring(0, startIndex);
         parts.push(
-          <span key={key++} dangerouslySetInnerHTML={{ __html: beforeMath }} />
+          <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeMath) }} />
         );
       }
 
       // Add inline math
       const mathContent = currentText.substring(startIndex + 1, endIndex);
       parts.push(
-        <InlineMath key={key++} math={mathContent} />
+        <InlineMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
       );
 
       // Continue with remaining text
@@ -195,11 +196,11 @@ const QuestionViewer = React.memo(function QuestionViewer({
     // Add any remaining text
     if (currentText) {
       parts.push(
-        <span key={key++} dangerouslySetInnerHTML={{ __html: currentText }} />
+        <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(currentText) }} />
       );
     }
 
-    return parts.length > 0 ? parts : <span dangerouslySetInnerHTML={{ __html: processedText }} />;
+    return parts.length > 0 ? parts : <span dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(processedText) }} />;
   }, [injectImageSources]);
 
   // Get current section - using 1-based indexing for proper boundaries - memoized

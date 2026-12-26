@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 test("Lost progress response recovers only exact snapshot; conflicts retain pending records",async()=>{
- const data=new Map(),token="test-session";
+ const data=new Map(),token="cookie:"+"a".repeat(64);
  const storage={getItem:()=>token};
  Object.defineProperty(globalThis,"sessionStorage",{value:storage,configurable:true});
  Object.defineProperty(globalThis,"localStorage",{value:storage,configurable:true});
@@ -34,5 +34,26 @@ test("Lost progress response recovers only exact snapshot; conflicts retain pend
   await assert.rejects(conflict.save([1],0,[false],[false],[null]),/Conflict/);
   assert.equal(data.size,1);
   assert.deepEqual([...data.values()][0].answers,[1]);
+ }finally{globalThis.fetch=realFetch;delete globalThis.__recoveryData;}
+});
+
+test("secure cookie login stores only a marker and retains legacy recovery fingerprint",async()=>{
+ const key="vidyaneer.student.session",legacy="b".repeat(64),store=()=>{const m=new Map();return {getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};};
+ const local=store(),session=store();local.setItem(key,legacy);
+ Object.defineProperty(globalThis,"localStorage",{value:local,configurable:true});Object.defineProperty(globalThis,"sessionStorage",{value:session,configurable:true});Object.defineProperty(globalThis,"navigator",{value:{onLine:true},configurable:true});
+ globalThis.__recoveryData={};const raw=await fs.readFile(new URL("../src/services/studentStudyApi.js",import.meta.url),"utf8");
+ const source=raw.replace('import dataManager from "../utils/dataManager";','const dataManager=globalThis.__recoveryData;');
+ const api=await import("data:text/javascript;base64,"+Buffer.from(source+"\n// migration test").toString("base64"));
+ const original=await api.sessionFingerprint(legacy),realFetch=globalThis.fetch;let upgraded=false;
+ const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
+ try{
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(opts.credentials,"same-origin");assert.equal(opts.headers["X-VN-Client"],"cookie");
+  if(url.endsWith("/session-cookie")){assert.equal(opts.headers.Authorization,"Bearer "+legacy);upgraded=true;return response({sessionId:original});}
+  assert.equal(opts.headers.Authorization,undefined);assert.equal(opts.headers["X-VN-Session"],original);
+  return upgraded?response({user:{id:"student"}}):response({error:"Login required"},401);
+ };
+ await api.migrateStudentSession();assert.equal(local.getItem(key),"cookie:"+original);assert.equal(session.getItem(key),null);
+ assert.equal(await api.sessionFingerprint(),original);assert.equal((await api.studyRequest("me")).user.id,"student");
  }finally{globalThis.fetch=realFetch;delete globalThis.__recoveryData;}
 });
