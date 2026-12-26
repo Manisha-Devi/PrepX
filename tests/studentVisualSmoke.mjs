@@ -116,13 +116,35 @@ try{
   assert.deepEqual(completedPractice.answers,[correctIndex]);
   assert.equal(completedPractice.optionOrders[0][completedPractice.answers[0]],question.answer);
   for(const [path,selector,expected] of [
-   ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test",".vn-patterns","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
+   ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
   ]){
+   console.log(`Checking ${device} ${dark?"dark":"light"} ${path}`);
    await page.goto("http://127.0.0.1:4173"+path);
    await page.locator(selector).first().waitFor({state:"visible",timeout:15000});
    assert.ok((await page.locator(selector).first().innerText()).includes(expected),path+" missing "+expected);
    if(dark&&["/login","/signup"].includes(path))await page.getByRole("button",{name:"Toggle theme"}).click();
-   if(path==="/mock-test"){await page.getByRole("button",{name:"Next"}).click();await page.locator(".vn-toggle-list").waitFor();await page.getByRole("button",{name:"Next"}).click();await page.locator(".vn-mock-section").waitFor();}
+   if(path==="/mock-test"){
+    const next=page.getByRole("button",{name:"Next",exact:true});
+    await page.getByRole("button",{name:/Edit Questions:/}).click();
+    await page.getByRole("spinbutton",{name:"Questions",exact:true}).fill("1");
+    await page.getByRole("button",{name:"Save",exact:true}).click();
+    await next.click();
+    await page.getByRole("heading",{name:"Subjects",exact:true}).waitFor();
+    assert.ok(await next.isDisabled(),"Mock setup must require topic selection");
+    await page.getByRole("button",{name:"Expand All",exact:true}).click();
+    await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
+    await next.click();
+    await page.getByRole("heading",{name:"Finish",exact:true}).waitFor();
+    await page.locator(".section-card").first().waitFor({state:"visible"});
+    const start=page.getByRole("button",{name:"Start Mock",exact:true});
+    assert.ok(await start.isDisabled(),"Mock setup must require exact question count");
+    await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
+    assert.ok(await start.isEnabled(),"Valid mock setup must allow start");
+    await page.getByRole("button",{name:/Sectional Timer/}).click();
+    await page.locator(".vn-mock-timer-panel").waitFor({state:"visible"});
+    assert.ok((await page.locator(".vn-mock-timer-name").innerText()).includes("Mathematics"));
+    await page.getByRole("button",{name:/Sectional Timer/}).click();
+   }
    const nav=page.getByRole("navigation",{name:"Student navigation"});
    if(!["/login","/signup"].includes(path)){
     assert.equal(await nav.count(),1,path+" must have exactly one bottom bar");
@@ -148,6 +170,7 @@ try{
    await page.screenshot({path:"visual-smoke/"+device+"-"+(dark?"dark":"light")+"-"+path.slice(1)+".png",fullPage:true});
   }
   assert.deepEqual(errors,[],device+" page errors");
+  console.log(`Passed ${device} ${dark?"dark":"light"} guest, login, quiz and page checks`);
   await context.close();
  }
 }finally{await browser.close();}
