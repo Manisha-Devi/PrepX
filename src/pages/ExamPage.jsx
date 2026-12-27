@@ -146,6 +146,8 @@ function ExamPage() {
         dataManager.getExamData('examMeta')
       ]);
 
+      if(savedMeta?.studentAttemptId&&savedMeta.studentSession!==await sessionFingerprint()){alert('Sign in with the original session to recover this quiz.');navigate('/login',{replace:true});return;}
+      if(savedMeta?.studentAttemptId&&savedMeta.localCompletedAt){navigate("/result",{replace:true});return;}
       // Use saved state or create new
 
       setQuestions(quizData);
@@ -459,7 +461,7 @@ function ExamPage() {
   useEffect(() => {
     const saveExamState = async () => {
       try {
-        await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed });
+        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.studentAttemptId }))setSyncStatus('Local storage failed — do not close this quiz');
       } catch (error) {
         console.error('Error saving exam state:', error);
       }
@@ -471,7 +473,7 @@ function ExamPage() {
   }, [answers, review, current, fiftyFiftyUsed, examReady]);
 
   useEffect(()=>{
-    if(!examReady||!practiceMode||!cloudSync.current||submitting.current)return;
+    if(!examReady||examMeta.mock||!cloudSync.current||submitting.current)return;
     const sync=cloudSync.current;
     let active=true,running=false,retry=null,delay=2000;
     const save=async()=>{
@@ -481,8 +483,7 @@ function ExamPage() {
       setSyncStatus('Saving');
       try{
         const progress=await sync.save(questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),current,questions.map((_,i)=>!!review[i]),questions.map((_,i)=>!!fiftyFiftyUsed[i]),questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null));
-        const meta=await dataManager.getExamData('examMeta');
-        if(meta?.studentAttemptId===progress.attemptId&&(meta.studentVersion||0)<progress.version)await dataManager.setExamData('examMeta',{...meta,studentVersion:progress.version});
+        // Version and journal acknowledgement committed together in IndexedDB.
         if(active)setSyncStatus('Saved');
       }catch(error){
         if(!active)return;
@@ -495,12 +496,12 @@ function ExamPage() {
     };
     const online=()=>{clearTimeout(retry);save();};
     const offline=()=>setSyncStatus('Offline — local progress');
-    const timer=setTimeout(save,700);
+    const timer=setTimeout(save, navigator.onLine?700:0);
     pendingSyncTimer.current=timer;
     window.addEventListener('online',online);
     window.addEventListener('offline',offline);
     return ()=>{active=false;clearTimeout(timer);clearTimeout(retry);window.removeEventListener('online',online);window.removeEventListener('offline',offline);};
-  },[examReady,practiceMode,questions,answers,current,review,fiftyFiftyUsed]);
+  },[examReady,practiceMode,examMeta.mock,questions,answers,current,review,fiftyFiftyUsed]);
 
   // Tab visibility detection for warnings (only in exam mode)
   useEffect(() => {
@@ -697,14 +698,15 @@ function ExamPage() {
   const finalizeStudentPractice = async () => {
     if(examMeta.mock){const result=await syncMock(true);if(!result?.record)throw new Error("Mock submission not confirmed");return;}
     if(!examMeta.studentAttemptId)return;
-     if(!cloudSync.current)throw new Error("Student session changed");
+     if(!cloudSync.current){const error=new Error("Student session changed");error.localQueueFailure=true;throw error;}
     const owner=studentToken();
-    if(!owner || examMeta.studentSession!==await sessionFingerprint(owner))throw new Error("Student session changed");
+    if(!owner || examMeta.studentSession!==await sessionFingerprint(owner)){const error=new Error("Student session changed");error.localQueueFailure=true;throw error;}
     clearTimeout(pendingSyncTimer.current);
     const snapshot={...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
-    await queuePracticeSubmission(examMeta.studentAttemptId,snapshot,owner);
-    if(practiceMode)await cloudSync.current.save(snapshot.answers,current,snapshot.reviewFlags,snapshot.fiftyFiftyFlags,snapshot.hiddenOptions);
-     await retryPracticeSubmission(examMeta.studentAttemptId,owner);
+    // Queue must commit before we can report a local submission.
+    try{await queuePracticeSubmission(examMeta.studentAttemptId,snapshot,owner,{answers,review});}
+    catch(error){error.localQueueFailure=true;throw error;}
+    await retryPracticeSubmission(examMeta.studentAttemptId,owner);
   };
 
   const handleSubmit = useCallback(async (auto = false) => {
@@ -717,14 +719,18 @@ function ExamPage() {
     if(submitting.current)return;
     submitting.current=true;
     try {
-      await dataManager.setExamResults('examAnswers', answers);
-      await dataManager.setExamResults('reviewMarks', review);
+      if(!examMeta.studentAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
       try { await finalizeStudentPractice(); }
-      catch { window.alert("Local result saved. Cloud history could not be confirmed."); }
+      catch(error) {
+        if(error.localQueueFailure)throw error;
+        window.alert("Local result saved. Cloud history could not be confirmed.");
+      }
       navigate('/result');
     } catch (error) {
       console.error('Error saving exam results:', error);
-      navigate('/result');
+      submitting.current=false;
+      setSyncStatus("Local submission failed — retry before closing");
+      window.alert(error.message||"Local save failed. Retry before closing the quiz.");
     }
   }, [answers, review, navigate, questions, current, practiceMode, examMeta,fiftyFiftyUsed]);
 
@@ -858,14 +864,18 @@ function ExamPage() {
     setShowSubmitModal(false);
 
     try {
-      await dataManager.setExamResults('examAnswers', answers);
-      await dataManager.setExamResults('reviewMarks', review);
+      if(!examMeta.studentAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
       try { await finalizeStudentPractice(); }
-      catch { window.alert("Local result saved. Cloud history could not be confirmed."); }
+      catch(error) {
+        if(error.localQueueFailure)throw error;
+        window.alert("Local result saved. Cloud history could not be confirmed.");
+      }
       navigate('/result');
     } catch (error) {
       console.error('Error saving exam results:', error);
-      navigate('/result');
+      submitting.current=false;
+      setSyncStatus("Local submission failed — retry before closing");
+      window.alert(error.message||"Local save failed. Retry before closing the quiz.");
     }
   }, [answers, review, navigate, questions, current, practiceMode, examMeta,fiftyFiftyUsed]);
 

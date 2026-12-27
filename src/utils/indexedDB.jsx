@@ -5,6 +5,7 @@ export const openDb = () => {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("quizDatabase", 4);
 
+    request.onblocked = () => reject(new Error("Local database upgrade blocked; close other app tabs."));
     request.onerror = (event) => {
       reject("Error opening IndexedDB");
     };
@@ -48,12 +49,12 @@ export const storeData = async (storeName, data) => {
   const db = await openDb();
   const transaction = db.transaction(storeName, "readwrite");
   const store = transaction.objectStore(storeName);
-  return new Promise((resolve, reject) => {
-    const request = store.put(data);
-    transaction.oncomplete = () => resolve(request);
-    transaction.onabort = () => reject(transaction.error || new Error("Write aborted"));
-    transaction.onerror = () => reject(transaction.error);
-  });
+  try{return await new Promise((resolve,reject)=>{
+    const request=store.put(data);
+    transaction.oncomplete=()=>resolve(request);
+    transaction.onabort=()=>reject(transaction.error||new Error("Write aborted"));
+    transaction.onerror=()=>reject(transaction.error||new Error("Write failed"));
+  });}finally{db.close();}
 };
 
 // Get data from IndexedDB - Fixed to return the actual object
@@ -62,11 +63,11 @@ export const getData = async (storeName, key) => {
   const transaction = db.transaction(storeName, "readonly");
   const store = transaction.objectStore(storeName);
 
-  return new Promise((resolve, reject) => {
-    const request = store.get(key);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject("Error fetching data");
-  });
+  try{return await new Promise((resolve,reject)=>{
+    const request=store.get(key);
+    request.onsuccess=()=>resolve(request.result||null);
+    request.onerror=()=>reject(request.error||new Error("Error fetching data"));
+  });}finally{db.close();}
 };
 
 // Store JSON file data in dedicated jsonFiles store
@@ -252,11 +253,12 @@ export const deleteData = async (storeName, id) => {
   const transaction = db.transaction(storeName, "readwrite");
   const store = transaction.objectStore(storeName);
 
-  return new Promise((resolve, reject) => {
-    const request = store.delete(id);
-    request.onsuccess = () => resolve("Data deleted successfully");
-    request.onerror = () => reject("Error deleting data");
-  });
+  try{return await new Promise((resolve,reject)=>{
+    store.delete(id);
+    transaction.oncomplete=()=>resolve("Data deleted successfully");
+    transaction.onabort=()=>reject(transaction.error||new Error("Delete aborted"));
+    transaction.onerror=()=>reject(transaction.error||new Error("Delete failed"));
+  });}finally{db.close();}
 };
 
 // Clear entire database
@@ -293,3 +295,47 @@ export const deleteDatabase = () => {
     };
   });
 };
+export async function commitQuizRecords(records){
+ const db=await openDb();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction([...new Set(records.map(r=>r.store))],"readwrite");
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error("Quiz transaction aborted"));
+   tx.onerror=()=>reject(tx.error||new Error("Quiz transaction failed"));
+   try{for(const r of records)tx.objectStore(r.store).put(r.value);}catch(error){tx.abort();reject(error);}
+  });
+ }finally{db.close();}
+}
+export async function acknowledgePracticeRecord(key,fingerprint,id,version){
+ const db=await openDb();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction("examData","readwrite"),store=tx.objectStore("examData");
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error("Acknowledgement aborted"));tx.onerror=()=>reject(tx.error||new Error("Acknowledgement failed"));
+   const req=store.get("examMeta");
+   req.onsuccess=()=>{
+    const meta=req.result?.data;
+    if(meta?.studentAttemptId===id&&meta.studentSession===fingerprint&&(meta.studentVersion||0)<version)store.put({id:"examMeta",data:{...meta,studentVersion:version}});
+    store.delete(key);
+   };
+  });
+ }finally{db.close();}
+}
+
+export async function commitLocalSubmission(key,snapshot,fingerprint,id,{answers,review}){
+ const db=await openDb();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction(["examData","examResults"],"readwrite"),store=tx.objectStore("examData"),results=tx.objectStore("examResults");
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error("Submission transaction aborted"));tx.onerror=()=>reject(tx.error||new Error("Submission transaction failed"));
+   const req=store.get("examMeta");
+   req.onsuccess=()=>{
+    const meta=req.result?.data;
+    if(meta?.studentAttemptId!==id||meta.studentSession!==fingerprint){tx.abort();return;}
+    store.put({id:key,data:snapshot});
+    store.put({id:"examMeta",data:{...meta,localCompletedAt:Date.now()}});
+    results.put({id:"examAnswers",data:answers});results.put({id:"reviewMarks",data:review});
+   };
+  });
+ }finally{db.close();}
+}

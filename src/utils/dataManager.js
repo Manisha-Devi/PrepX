@@ -1,4 +1,4 @@
-import { openDb, storeData, getData, deleteData } from './indexedDB';
+import { openDb, storeData, getData, deleteData, commitQuizRecords, acknowledgePracticeRecord, commitLocalSubmission } from './indexedDB';
 
 class DataManager {
   constructor() {
@@ -53,6 +53,22 @@ class DataManager {
     }
   }
 
+  async readRecoveryRecord(key){return (await getData("examData",key))?.data??null;}
+  async acknowledgePractice(key,fingerprint,id,version){
+    try{await acknowledgePracticeRecord(key,fingerprint,id,version);return true;}catch{return false;}
+  }
+  async queueLocalSubmission(key,snapshot,fingerprint,id,localResult){
+    try{await commitLocalSubmission(key,snapshot,fingerprint,id,localResult);return true;}catch{return false;}
+  }
+  async saveLocalResult(answers,review){
+    try{await commitQuizRecords([{store:"examResults",value:{id:"examAnswers",data:answers}},{store:"examResults",value:{id:"reviewMarks",data:review}}]);return true;}catch{return false;}
+  }
+  async saveRecoveredQuiz(questions,fileImageMap,state,meta,settings){
+    try{await commitQuizRecords([
+     ...Object.entries(settings).map(([id,value])=>({store:"userSettings",value:{id,value}})),
+     ...Object.entries({finalQuiz:questions,fileImageMap,examState:state,examMeta:meta}).map(([id,data])=>({store:"examData",value:{id,data}}))
+    ]);return true;}catch{return false;}
+  }
   // Exam Data Management
   async getExamData(key) {
     try {
