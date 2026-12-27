@@ -47,7 +47,7 @@ jobs:
       - name: Checkout tested backend for real integration
         uses: actions/checkout@v4
         with:
-          ref: c09f0855a4fd3b5408ea750c9bbbeca5345df9f5
+          ref: 1df03b71cf6ef612d8165d257c7ff6a62fcac66d
           path: phase10-backend
       - run: npm ci --prefix phase10-backend
       - name: Build local integration bundle and run actual HTTPS E2E

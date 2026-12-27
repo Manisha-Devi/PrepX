@@ -1,7 +1,7 @@
 // Cloudflare Pages same-origin auth gateway. No secrets or tokens in the browser bundle.
 const cookieName="__Secure-vn_session";
 const baseHeaders={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"};
-const fail=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{...baseHeaders,"Content-Type":"application/json"}});
+const fail=(status,error)=>new Response(JSON.stringify({error}),{status,headers:{...baseHeaders,"Content-Type":"application/json","X-Request-ID":crypto.randomUUID()}});
 export async function onRequest({request,env}){
  const url=new URL(request.url);
  const origin=request.headers.get("Origin"),site=request.headers.get("Sec-Fetch-Site");
@@ -30,6 +30,8 @@ export async function onRequest({request,env}){
   if(response.status>=300&&response.status<400)return fail(502,"Unexpected auth redirect.");
   const out=new Headers(baseHeaders);
   for(const name of ["Content-Type","Retry-After","WWW-Authenticate","Set-Cookie"])if(response.headers.has(name))out.set(name,response.headers.get(name));
+  const requestId=response.headers.get("X-Request-ID");
+  if(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId||""))out.set("X-Request-ID",requestId);
   return new Response(response.body,{status:response.status,headers:out});
  }catch(error){return error?.name==="TimeoutError"||error?.name==="AbortError"?fail(504,"Student service timed out. Check saved progress before retrying."):fail(502,"Student service unavailable.");}
 }
