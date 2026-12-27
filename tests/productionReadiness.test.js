@@ -29,6 +29,7 @@ test("strict production config fails closed without disclosing secrets or initia
 test("readiness blocks deployment until database and encrypted backups verified, without leaking internals",async()=>{
  const m=createMonitoring({emit:()=>{}}),state=()=>readiness({monitor:m,bankValidated:true,strict:true,release:"a".repeat(40)});
  assert.equal(state().ok,false);
+ assert.equal(readiness({monitor:m,bankValidated:true,strict:false,release:"a".repeat(40)}).ok,false);
  await m.sample({health:async()=>({state:"healthy",checkedAt:Date.now(),databaseBytes:123})});
  await m.backupTask("students",async()=>"/private")();await m.backupTask("question-bank",async()=>"/private")();
  assert.deepEqual(state(),{ok:true,release:"a".repeat(40)});
@@ -41,4 +42,38 @@ test("readiness blocks deployment until database and encrypted backups verified,
   const failed=await fetch(url);assert.equal(failed.status,503);assert.equal((await failed.json()).ok,false);
   await m.sample({health:async()=>({state:"unhealthy",checkedAt:Date.now()})});assert.equal(state().ok,false);
  }finally{server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+
+test("strict server startup and actual encrypted backup readiness in isolated process",async()=>{
+ const {spawn}=await import("node:child_process");
+ const {createServer}=await import("node:net");
+ const {restoreEncryptedBackup}=await import("../server/dataProtection.js");
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),"vn-production-start-"));
+ let child;
+ try{
+  const env=valid(root);
+  for(const dir of [env.QUESTION_BANK_DIR,env.QUESTION_RESOURCE_DIR,env.BACKUP_DIR])await fs.mkdir(dir);
+  await fs.writeFile(path.join(env.QUESTION_BANK_DIR,"Math.json"),JSON.stringify([{question:"2+2",options:["4","5"],answer:0,level:0}]));
+  const db=await openStudentDatabase(env.STUDENT_DB_DIR,{key:env.BACKUP_ENCRYPTION_KEY});
+  await db.transact(d=>{d.users.u={id:"u",email:"fixture@example.test"};d.quizHistory.u={attempt:{attemptId:"attempt",mode:"practice"}};});
+  const socket=createServer();socket.listen(0,"127.0.0.1");await once(socket,"listening");const port=socket.address().port;await new Promise(r=>socket.close(r));
+  const envForChild={...process.env,...env,PORT:String(port),MONITOR_INTERVAL_SECONDS:"10",STUDENT_MAIL_API_KEY:"",STUDENT_MAIL_FROM:"",STUDENT_APP_URL:"",BACKUP_PASSWORD:""};
+  child=spawn(process.execPath,["server/index.js"],{env:envForChild,stdio:["ignore","ignore","pipe"]});
+  let stderr="";child.stderr.on("data",b=>{stderr+=String(b).slice(0,1000);});
+  let ready=false;
+  for(let n=0;n<160;n++){
+   if(child.exitCode!==null)throw Error("Strict process exited: "+stderr.slice(0,1000));
+   try{const response=await fetch("http://127.0.0.1:"+port+"/api/ready",{signal:AbortSignal.timeout(1000)});if(response.status===200){assert.deepEqual(await response.json(),{ok:true,release:env.VN_RELEASE_SHA});ready=true;break;}}catch(error){if(error.name==="AssertionError")throw error;}
+   await new Promise(r=>setTimeout(r,100));
+  }
+  assert.ok(ready,"Strict startup never became ready");
+  const files=await fs.readdir(env.BACKUP_DIR);
+  const student=files.find(n=>n.startsWith("students-")&&n.endsWith(".vnbak")),bank=files.find(n=>n.startsWith("question-bank-")&&n.endsWith(".vnbak"));
+  assert.ok(student&&bank);
+  const restored=path.join(root,"restored"),restoredBank=path.join(root,"restored-bank");
+  await restoreEncryptedBackup({source:path.join(env.BACKUP_DIR,student),destination:restored,kind:"students",key:env.BACKUP_ENCRYPTION_KEY});
+  await restoreEncryptedBackup({source:path.join(env.BACKUP_DIR,bank),destination:restoredBank,kind:"question-bank",key:env.BACKUP_ENCRYPTION_KEY});
+  const copy=await openStudentDatabase(restored,{key:env.BACKUP_ENCRYPTION_KEY});assert.equal((await copy.read()).quizHistory.u.attempt.attemptId,"attempt");
+  assert.equal(JSON.parse(await fs.readFile(path.join(restoredBank,"data","json","Math.json"),"utf8"))[0].question,"2+2");
+ }finally{if(child&&child.exitCode===null){child.kill();await once(child,"exit");}await fs.rm(root,{recursive:true,force:true});}
 });

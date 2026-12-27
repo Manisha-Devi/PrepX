@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs/promises";
-import {backupKey,retentionCount,safeEntry} from "./protectedBackup.js";
+import {backupKey,retentionCount,safeEntry,readRegular} from "./protectedBackup.js";
 import {privateStudentDirectory,decodeStudentData} from "./studentDatabase.js";
 import {monitoringConfig} from "./monitoring.js";
 const token=/^[A-Za-z0-9_-]{32,128}$/;
@@ -39,13 +39,13 @@ export async function assertProductionStorage(env,codeDataDir){
  // Strict production never silently initializes a missing student database.
  if(!await safeEntry(path.join(student,"students.json")))throw Error("Existing student database required; provision or restore explicitly offline");
  if(!await safeEntry(env.BACKUP_DIR,true))throw Error("Existing backup directory required");
- await decodeStudentData(await fs.readFile(path.join(student,"students.json")));
+ decodeStudentData(await readRegular(path.join(student,"students.json")));
  return result;
 }
 export function readiness({monitor,bankValidated,strict,release}){
  const s=monitor.snapshot(),db=s.database;
  const fresh=Number.isFinite(db.checkedAt)&&Date.now()-db.checkedAt<Math.max(180000,3*(monitor.intervalMs||60000));
  const backups=Object.values(s.backups).every(b=>b.enabled&&b.state==="healthy"&&Number.isFinite(b.lastSuccessAt)&&Date.now()-b.lastSuccessAt<(monitor.backupMaxAgeHours||26)*3600000);
- const ok=Boolean(bankValidated&&(!strict||db.state==="healthy"&&fresh&&backups));
+ const ok=Boolean(strict&&bankValidated&&db.state==="healthy"&&fresh&&backups);
  return {ok,release:/^[a-f0-9]{40}$/.test(release||"")?release:null};
 }
