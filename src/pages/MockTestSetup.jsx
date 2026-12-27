@@ -1,3 +1,4 @@
+import ExamNameField from "../components/ExamNameField";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
 import StudentIcon from "../components/StudentIcon";
@@ -114,7 +115,7 @@ function MockExamDropdown({exam,patterns,onSelect,disabled}){
 }
 
 export default function MockTestSetup(){
- const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(true),[review,setReview]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false),[refresh,setRefresh]=useState(0);
+ const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(false),[review,setReview]=useState(false),[examName,setExamName]=useState(()=>new Date().toLocaleDateString("en-GB").replaceAll("/","-")),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false),[refresh,setRefresh]=useState(0);
  useEffect(()=>{if(!studentToken()){navigate("/login",{replace:true});return;}let active=true;setError("");studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});loadQuestionBank(base).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate,refresh]);
  const available=banksFor(files,pattern),total=target,limit=maxQuestions(available),totalMarks=round(total*marks);
  const terms=search.toLowerCase().split(",").map(t=>t.trim()).filter(Boolean);
@@ -191,7 +192,7 @@ export default function MockTestSetup(){
    const quiz=sectional?ordered:questions;
    const {progress,serverNow}=await studyRequest("mock-start",{questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration,marks,penalty,pattern,review,sections,sectionTiming:"switchable"},owner);
    for(const [k,v] of [["practiceMode",false],["retryMode",false],["enableDrawing",false],["quizTime",duration],["shuffleAnswerOptions",shuffle]])if(!await dataManager.setUserSetting(k,v))throw new Error("Could not save mock settings");
-   if(!await dataManager.setExamData("finalQuiz",quiz)||!await dataManager.setFileImageMap(result.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}}))throw new Error("Could not save mock test");
+   if(!await dataManager.setExamData("finalQuiz",quiz)||!await dataManager.setFileImageMap(result.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now()-(serverNow-progress.startedAt),examName:(examName.trim()||new Date().toLocaleDateString("en-GB").replaceAll("/","-"))+" (Mock)",mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}}))throw new Error("Could not save mock test");
    navigate("/exam");
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
@@ -394,6 +395,7 @@ export default function MockTestSetup(){
           })}
         </div></div><div className="vn-mock-config">
  <div className="vn-mock-config-heading"><MockExamIcon name="settings"/><h3>Configuration</h3></div>
+ <ExamNameField value={examName} onChange={setExamName} mode="Mock"/>
  <div className="vn-mock-config-grid" role="group" aria-label="Mock configuration">
  {[
   {label:"Shuffle Options",icon:"shuffle",tone:"lavender",checked:shuffle,set:setShuffle},

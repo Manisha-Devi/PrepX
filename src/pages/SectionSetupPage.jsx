@@ -1,3 +1,4 @@
+import ExamNameField from "../components/ExamNameField";
 import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -455,7 +456,7 @@ function SectionSetupPage() {
           <span className="title-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
           </span>
-          <span className="title-text">{studentSetup?"Practice Setup":"Setup"}</span>
+          <span className="title-text">Setup</span>
         </div>
         <div className="header-controls">
           <div className="selection-summary" aria-label={`${getTotalSelected()} of ${getTotalAvailable()} questions selected`} title="Selected / available questions">
@@ -663,7 +664,7 @@ function SectionSetupPage() {
           </div>
 
           <div className="config-controls">
-            {studentSetup&&<div className="config-item config-duration" style={{gridColumn:"1 / -1",flexWrap:"wrap"}}><label htmlFor="config-exam-name">Exam Name</label><input id="config-exam-name" value={examName} maxLength={100} onChange={e=>setExamName(e.target.value)} style={{flex:"1 1 100px",minWidth:0,padding:"8px",border:"1px solid currentColor",borderRadius:8,background:"transparent",color:"inherit"}}/><span>({practiceMode?"Practice":"Exam"})</span></div>}
+            {studentSetup&&<ExamNameField value={examName} onChange={setExamName} mode={practiceMode?"Practice":"Exam"}/>}
             <div className="config-item config-duration">
               <span className="config-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 6V2m0 12 3-3m4-6 2 2"/></svg></span>
               <label htmlFor="config-exam-duration" className="config-duration-label">Exam Duration</label>
