@@ -79,5 +79,5 @@ test("cache bounds, ambiguous IDs, invalid files, difficulty and live images",()
  assert.equal((await bank.lookupQuestions(["shared"],true)).fileImageMap["A.json"][0].data,"data:image/png;base64,BAU=");
  const picked=await bank.selectQuestions([{filename:"A",mode:"difficulty",counts:{0:1,1:0,2:0}}]);assert.equal(picked.questions[0].questionId,"shared");
  const uncached=createQuestionBankService({assetDirectory:dir,resourceDirectory:resources,cacheBytes:0});
- await uncached.lookupQuestions(["shared"]);await uncached.lookupQuestions(["shared"]);assert.equal(uncached.cacheStats().files,0);assert.equal(uncached.cacheStats().parses,2);
+ await uncached.lookupQuestions(["shared"]);await uncached.lookupQuestions(["shared"]);assert.equal(uncached.cacheStats().files,0);assert.equal(uncached.cacheStats().parses,4); // Both the valid bank and the parseable but invalid null bank are read twice.
 }));
