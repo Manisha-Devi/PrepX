@@ -26,7 +26,12 @@ jobs:
         with:
           name: dependency-security-audit
           path: npm-audit-*.json
-      - run: npm test
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-coverage
+          path: coverage.lcov
       - run: npm run benchmark
       - run: npm run benchmark:api
       - run: npm run benchmark:quiz

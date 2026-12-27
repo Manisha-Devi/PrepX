@@ -497,7 +497,7 @@ function resumeMockClock(p,now){
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<1) return fail(res,400,"Invalid attempt.");
     const result=await db.transact(async data=>{
       const id=req.student.id, history=data.quizHistory[id]??={};
-      if(history[attemptId]) return history[attemptId];
+      if(history[attemptId]) return history[attemptId].mode==="practice"?history[attemptId]:null;
       const progress=data.activeExams[id]?.[attemptId];
       if(!progress||progress.mode==="mock"||progress.version!==version) return null;
       const record={attemptId,quizId:progress.quizId||attemptId,mode:"practice",...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
