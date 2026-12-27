@@ -239,9 +239,6 @@ function UploadPage() {
           return;
         }
 
-        // Accept both legacy arrays and server-format question banks.
-        const metadata = !Array.isArray(data) && data && typeof data === "object" ? data.metadata : undefined;
-        data = Array.isArray(data) ? data : data?.questions;
         // Detailed validation
         if (!Array.isArray(data)) {
           setErrors((prev) => [
@@ -302,7 +299,6 @@ function UploadPage() {
         allData.push({
           name: file.name.replace(/\.json$/i, ""),
           questions: data,
-          ...(metadata && typeof metadata === "object" && !Array.isArray(metadata) ? { metadata } : {}),
         });
       }
 
