@@ -1,3 +1,4 @@
+import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import StudentIcon from "../components/StudentIcon";
 import {StudentHeader} from "../components/StudentNavigation";
 import React,{useEffect,useState} from "react";
@@ -13,19 +14,19 @@ export default function WrongQuestionsPage(){
  const [items,setItems]=useState([]),[total,setTotal]=useState(0),[busy,setBusy]=useState(true),[error,setError]=useState(""),[search,setSearch]=useState(""),[level,setLevel]=useState("all"),[dark,setDark]=useState(false),[selected,setSelected]=useState([]);
  const token=studentToken();
  const navigate=useNavigate();
- const [starting,setStarting]=useState(false);
+ const [starting,setStarting]=useState(false),[refresh,setRefresh]=useState(0),[loadFailed,setLoadFailed]=useState(false);
  useEffect(()=>{
   let active=true;
-  setItems([]);setSelected([]);setError("");setBusy(true);
+  setItems([]);setTotal(0);setSelected([]);setError("");setLoadFailed(false);setBusy(true);
   if(!token)return;
   studyRequest("settings",undefined,token).then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});
   (async()=>{try{
    const data=await loadSavedQuestions("wrong-questions",token,()=>active);
    if(active&&data){setItems(data.items);setTotal(data.total);}
-  }catch(e){if(active)setError(e.message);}
+  }catch(e){if(active){setLoadFailed(true);setError(e.message);}}
   finally{if(active)setBusy(false);}})();
   return()=>{active=false;};
- },[token]);
+ },[token,refresh]);
  if(!token)return <Navigate to="/login" replace/>;
  const filtered=items.filter(r=>{const q=r.question;return (level==="all"||String(q?.level)===level)&&[q?.question,q?.section,q?.topic].some(v=>String(v??"").toLowerCase().includes(search.toLowerCase()));});
  const mastered=items.filter(r=>r.mastered).length;
@@ -56,9 +57,9 @@ export default function WrongQuestionsPage(){
  <div className="vn-wrong-stats">{[[total,"Total Wrong","red"],[Math.max(0,total-mastered),"To Practice","orange"],[mastered,"Mastered","green"]].map(([n,label,color])=><div key={label} className={color}><strong>{n}</strong><StudentIcon name={label==="Saved"?"bookmark":label==="Subjects"?"book":label==="Topics"?"grid":label==="Mastered"?"target":label==="To Practice"?"play":"wrong"}/><small>{label}</small></div>)}</div>
  <label>Search questions<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Subject, topic or question"/></label>
  <div className="vn-wrong-filters">{[["all","All"],["0","Easy"],["1","Medium"],["2","Hard"]].map(([v,label])=><button key={v} aria-pressed={level===v} onClick={()=>setLevel(v)}>{label}</button>)}</div>
- {busy?<p role="status">Loading your questions…</p>:error?<p role="alert">{error}</p>:<>
+ {busy?<LoadingState label="Loading wrong questions…"/>:loadFailed?<ErrorState message={error} onRetry={()=>setRefresh(n=>n+1)}/>:<>{error&&<ErrorState message={error}/>} 
  <label className="vn-wrong-select"><input type="checkbox" checked={allSelected} onChange={()=>setSelected(old=>allSelected?old.filter(id=>!filtered.some(r=>r.questionId===id)):[...new Set([...old,...filtered.map(r=>r.questionId)])])}/> Select all ({selected.length} selected)</label>
- {!filtered.length&&<p>No matching wrong questions.</p>}
+ {!filtered.length&&<EmptyState title="No matching wrong questions." description={items.length?"Try different search or difficulty filters.":"Your study records will appear here as you practice."} action={items.length?"Clear filters":"Start practice"} onAction={()=>{setSearch("");setLevel("all");}} to={items.length?undefined:"/"}/>}
  {filtered.map(r=><article key={r.questionId} className="vn-wrong-card">
  <div className="vn-wrong-head"><label><input type="checkbox" checked={selected.includes(r.questionId)} onChange={()=>toggle(r.questionId)}/> {r.question?.topic||r.question?.section||"Question"}</label><small>Wrong {r.wrongCount} times</small></div>
  <div className="vn-question-meta"><span>{r.question?.subject||r.question?.section||"General"}</span><span className={"vn-level level-"+r.question?.level}>{["Easy","Medium","Hard"][r.question?.level]||"Unknown"}</span></div><p className="vn-question-text">{r.question?.question||"Original question unavailable"}</p>

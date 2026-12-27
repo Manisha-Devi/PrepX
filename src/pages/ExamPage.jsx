@@ -1,3 +1,4 @@
+import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import StudentBookmark from "../components/StudentBookmark";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -1038,7 +1039,7 @@ function ExamPage() {
     return () => clearTimeout(timer);
   }, [current, imageMap]); // Re-run when question changes or imageMap updates
 
-  if (!questions.length || !sections.length) return <div className="exam-ui">Loading exam…</div>;
+  if (!questions.length || !sections.length) return <div className="exam-ui"><LoadingState label="Loading exam…"/></div>;
 
   return (
     <>

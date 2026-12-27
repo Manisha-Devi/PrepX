@@ -9,6 +9,7 @@ import QuestionExtractorPage from './pages/QuestionExtractorPage';
 import ServerDataPage from './pages/ServerDataPage';
 import dataManager from './utils/dataManager';
 import './App.css';
+import {LoadingState} from './components/UiFeedback';
 import StudentAccount from './pages/StudentAccount';
 import BookmarksPage from './pages/BookmarksPage';
 import WrongQuestionsPage from './pages/WrongQuestionsPage';
@@ -55,9 +56,9 @@ function App() {
 
   if (isLoading) {
     return (
-      <div role="status" aria-live="polite" style={{ minHeight: "100dvh", display: "grid", placeContent: "center", textAlign: "center", gap: "12px" }}>
+      <div className="vn-startup" style={{ minHeight: "100dvh", display: "grid", placeContent: "center", textAlign: "center", gap: "12px" }}>
         <strong style={{ color: "#7060cb", fontSize: "1.25rem" }}>Vidya Neer</strong>
-        <span>Loading...</span>
+        <LoadingState label="Loading Vidya Neer…" rows={2}/>
       </div>
     );
   }
