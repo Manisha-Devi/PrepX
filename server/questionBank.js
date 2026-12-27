@@ -321,7 +321,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
       if(!entry.isFile()||!entry.name.endsWith(".json"))continue;
       let file;
       try{file=await readFile(normalizeFilename(entry.name));}
-      catch(error){console.warn("Skipping invalid question file:",entry.name,error.message);continue;}
+      catch(error){console.warn(JSON.stringify({timestamp:new Date().toISOString(),event:"question_bank_invalid_file"}));continue;}
       files.push({filename:file.filename,questionCount:file.questions.length,levelCounts:{...file.levelCounts},
         metadata:structuredClone(file.metadata),imageCount:await getImageCount(resourceDirectory,file.metadata?.resources||file.filename),updatedAt:file.updatedAt});
     }

@@ -80,8 +80,8 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
  if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=1\n"));
  if(!existing){await db.write();db.data=committedData;committedData=null;}
  else await fs.chmod(filename,0o600);
- let queue=Promise.resolve();
- const serial=operation=>{const pending=queue.then(operation);queue=pending.catch(()=>{});return pending;};
+ let queue=Promise.resolve(),pendingOperations=0,writeFailures=0,lastWriteAt=null;
+ const serial=operation=>{pendingOperations++;const pending=queue.then(operation).finally(()=>{pendingOperations--;});queue=pending.catch(()=>{});return pending;};
  const own=(obj,key)=>obj&&Object.hasOwn(obj,key)?obj[key]:undefined;
  let indexSource=null,emailIndex=new Map(),sessionIndex=new Map();
  function indexes(){
@@ -98,6 +98,11 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
  }
  const userCollections=new Set(["settings","quizHistory","questionProgress","bookmarks","wrongQuestions","revision","activeExams","dailyActivity","sync"]);
  return {
+  health:()=>serial(async()=>{
+   const checkedAt=Date.now();
+   try{await assertUnchanged();validateStudentData(db.data);const stat=await safeEntry(filename);return {state:"healthy",checkedAt,databaseBytes:stat.size,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
+   catch{return {state:"unhealthy",checkedAt,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
+  }),
   read:()=>serial(()=>structuredClone(db.data)),
   findUserByEmail:email=>serial(()=>{indexes();return structuredClone(emailIndex.get(email));}),
   readSession:key=>serial(()=>{
@@ -123,7 +128,8 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
     db.data=committedData;committedData=null;
     // Indexes are derived from committed state only; release old references immediately.
     indexSource=null;emailIndex.clear();sessionIndex.clear();
-   }catch(error){db.data=previous;committedData=null;throw error;}
+    lastWriteAt=Date.now();
+   }catch(error){writeFailures++;db.data=previous;committedData=null;throw error;}
    return output;
   }),
   backup:({folder=backupDirectory}={})=>serial(async()=>{

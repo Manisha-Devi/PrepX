@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import {createMonitoring} from "./monitoring.js";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,7 @@ const questionBank = createQuestionBankService({
   resourceDirectory,
 });
 
+const monitor=createMonitoring({env:process.env});
 let studentRouter,studentDb,privateDir;
 // Opt-in only: use a private persistent directory outside the question-bank backup tree.
 if (process.env.STUDENT_DB_DIR) {
@@ -44,21 +46,24 @@ if(key){
    : path.join(privateDir,"backups");
   if(!path.isAbsolute(process.env.BACKUP_DIR||folder))throw Error("Absolute BACKUP_DIR required");
   await privateFolder(folder);
-  if(studentDb&&process.env.STUDENT_AUTO_BACKUP!=="false")scheduleBackups(()=>studentDb.backup({folder}),{onError:()=>console.error("Encrypted student backup failed")});
-  if(process.env.QUESTION_AUTO_BACKUP!=="false")scheduleBackups(()=>backupQuestionBank({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot,folder,key,keep}),{onError:()=>console.error("Encrypted question-bank backup failed")});
- }catch{console.error("Encrypted automatic backups not started; check backup configuration");}
-}else if(studentDb||process.env.BACKUP_DIR)console.warn("Encrypted automatic backups disabled: configure BACKUP_ENCRYPTION_KEY");
+  if(studentDb){
+   if(process.env.STUDENT_AUTO_BACKUP!=="false"){monitor.configureBackup("students","pending");scheduleBackups(monitor.backupTask("students",()=>studentDb.backup({folder})),{onError:()=>{}});}
+   else monitor.configureBackup("students","disabled");
+  }
+  if(process.env.QUESTION_AUTO_BACKUP!=="false"){monitor.configureBackup("question-bank","pending");scheduleBackups(monitor.backupTask("question-bank",()=>backupQuestionBank({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot,folder,key,keep})),{onError:()=>{}});}
+  else monitor.configureBackup("question-bank","disabled");
+ }catch{if(studentDb)monitor.configureBackup("students","configuration-error");monitor.configureBackup("question-bank","configuration-error");monitor.log("backup_configuration_error");}
+}else if(studentDb||process.env.BACKUP_DIR)monitor.log("backup_not_configured");
 
 
-const app = createApiApp({questionBank,studentRouter,backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
+const app = createApiApp({questionBank,studentRouter,monitor,backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
 
 const port = Number(process.env.PORT) || 5000;
 
 
 const server=app.listen(port, "0.0.0.0", () => {
-  console.log(
-    `Quiz backend API listening on port ${port}`,
-  );
+  monitor.log("server_started",{port});
+  monitor.start(studentDb);
 });
 
 // Bound request reception; do not cancel a durable transaction after it starts.

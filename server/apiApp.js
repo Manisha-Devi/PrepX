@@ -1,9 +1,11 @@
 import express from "express";
+import {createMonitoring,monitoringAdmin} from "./monitoring.js";
 import {sendPublicJson} from "./apiPerformance.js";
 import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
 
-export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000}) {
+export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000,monitor=createMonitoring({env})}) {
   const app = express();
+  app.use((req,res,next)=>req.path.startsWith("/api/")?monitor.middleware(req,res,next):next());
   const hops = env.TRUST_PROXY_HOPS;
   if (hops !== undefined && hops !== "") {
     if (!/^[1-5]$/.test(hops)) throw new Error("TRUST_PROXY_HOPS must be an integer from 1 to 5");
@@ -29,6 +31,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
       response.set("Access-Control-Allow-Origin", origin);
       response.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       response.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      response.set("Access-Control-Expose-Headers","X-Request-ID");
       if (request.method === "OPTIONS") return response.sendStatus(204);
     } else if (origin && request.method === "OPTIONS") {
       return response.sendStatus(403);
@@ -36,6 +39,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
     next();
   });
   app.use("/api",generalLimit);
+  app.get("/api/admin/monitor",rateLimit({max:20}),monitoringAdmin(env),(_req,res)=>res.json(monitor.snapshot()));
   
   if (studentRouter) app.use("/api/auth",normalJson,(req,res,next)=>req.method==="POST"?validateJsonBody(req,res,next):next(),studentRouter);
   
@@ -74,7 +78,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   });
   
   app.use((error, _request, response, next) => {
-    if (!error.status || error.status >= 500) console.error("Server request failed", error.code || error.name || "Error");
+    if (!error.status || error.status >= 500) monitor.applicationError(_request);
     if (response.headersSent) {
       next(error);
       return;
