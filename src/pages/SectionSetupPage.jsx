@@ -42,6 +42,7 @@ function SectionSetupPage() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [quizTime, setQuizTime] = useState(0);
   const [practiceMode, setPracticeMode] = useState(false);
+  const [examName,setExamName]=useState(()=>new Date().toLocaleDateString('en-GB').replaceAll('/','-'));
   const [enableDrawing, setEnableDrawing] = useState(false);
   const [retryMode, setRetryMode] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
@@ -88,8 +89,8 @@ function SectionSetupPage() {
 
         setIsDarkMode(settings.darkMode || false);
         setQuizTime(0); // Start each new setup at zero, not the previous exam duration.
-        setPracticeMode(studentSetup); // Guests retain original defaults; account practice defaults on.
-        if(studentSetup){try{const {settings:account}=await studyRequest("settings");setIsDarkMode(!!account.dark);setPracticeMode(account.practice!==false);}catch{/* Keep account practice default when settings cannot be loaded. */}}
+        setPracticeMode(false);
+        if(studentSetup){try{const {settings:account}=await studyRequest("settings");setIsDarkMode(!!account.dark);}catch{/* Keep account practice default when settings cannot be loaded. */}}
         setEnableDrawing(false); // Always start unchecked
         setRetryMode(false); // Always start unchecked
 
@@ -363,7 +364,7 @@ function SectionSetupPage() {
       const eligible = studentSetup && session && studentToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
       if(studentSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
       if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize quiz state");
-      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(eligible ? {studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
+      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(studentSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
       navigate('/exam');
     } catch (error) {
       console.error('Could not start quiz:', error);
@@ -468,7 +469,7 @@ function SectionSetupPage() {
           </button>
         </div>
       </header>
-      {studentSetup&&<div className="vn-account-setup-note" role="status"><strong>Student Practice</strong><span>{practiceMode?"Practice Mode: progress can sync to your account.":"Timed practice: completed results sync to your account. Use Mock Test for server-timed exams."}</span></div>}
+      
 
       <div className="section-content">
         {/* Sections Grid */}
@@ -662,6 +663,7 @@ function SectionSetupPage() {
           </div>
 
           <div className="config-controls">
+            {studentSetup&&<div className="config-item config-duration" style={{gridColumn:"1 / -1",flexWrap:"wrap"}}><label htmlFor="config-exam-name">Exam Name</label><input id="config-exam-name" value={examName} maxLength={100} onChange={e=>setExamName(e.target.value)} style={{flex:"1 1 100px",minWidth:0,padding:"8px",border:"1px solid currentColor",borderRadius:8,background:"transparent",color:"inherit"}}/><span>({practiceMode?"Practice":"Exam"})</span></div>}
             <div className="config-item config-duration">
               <span className="config-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 6V2m0 12 3-3m4-6 2 2"/></svg></span>
               <label htmlFor="config-exam-duration" className="config-duration-label">Exam Duration</label>
