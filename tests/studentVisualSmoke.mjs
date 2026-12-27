@@ -270,7 +270,7 @@ try{
   const initialMs=Date.now()-start;
   const photo=largePage.locator('.q-text img[alt="photo.jpg"]');
   await photo.waitFor();
-  await largePage.waitForFunction(()=>document.querySelector('.q-text img[alt="photo.jpg"]')?.getAttribute("src")?.startsWith("data:image/webp;base64,"));
+  await largePage.locator('.q-text img[alt="photo.jpg"][src^="data:image/webp;base64,"]').waitFor({state:"visible"});
   const optimized=await photo.getAttribute("src");
   assert.ok(optimized.length<fixture.jpeg.length*.9);
   assert.equal(await photo.getAttribute("loading"),"lazy");
@@ -288,12 +288,12 @@ try{
   await largePage.locator(".q-text").filter({hasText:"Large question 5000"}).waitFor();
   const threeJumpsMs=Date.now()-jumpStart;
   // Force unsupported encoder in a fresh document, then revisit the original JPEG.
-  await largePage.addInitScript(()=>{const encode=HTMLCanvasElement.prototype.toDataURL;HTMLCanvasElement.prototype.toDataURL=function(type,...args){if(type==="image/webp")throw Error("WebP encoder unavailable");return encode.call(this,type,...args);};});
+  await largePage.addInitScript(()=>{const encode=HTMLCanvasElement.prototype.toDataURL;HTMLCanvasElement.prototype.toDataURL=function(type,...args){if(type==="image/webp"){document.documentElement.dataset.webpAttempted="true";throw Error("WebP encoder unavailable");}return encode.call(this,type,...args);};});
   await largePage.reload();
   await largePage.getByRole("button",{name:"Open question navigator"}).click();
   await largePage.getByRole("button",{name:"Question 1",exact:true}).click();
   await largePage.locator(".q-text").filter({hasText:"Large question 1"}).waitFor();
-  await largePage.waitForFunction(()=>document.querySelector('.q-text img[alt="photo.jpg"]')?.complete);
+  await largePage.locator('html[data-webp-attempted="true"]').waitFor({state:"attached"});
   assert.equal(await largePage.locator('.q-text img[alt="photo.jpg"]').getAttribute("src"),fixture.jpeg);
   assert.deepEqual(largeErrors,[]);
   console.log("PHASE8_BROWSER_BENCHMARK "+JSON.stringify({questions:5000,initialMs,threeJumpsMs,originalJpegChars:fixture.jpeg.length,webpChars:optimized.length}));
