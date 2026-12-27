@@ -1,4 +1,5 @@
 import {revokeStoredStudentSession} from "../services/studentStudyApi";
+import { parseLocalQuizBank } from "../utils/localQuizBank.js";
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { storeImage } from "../utils/indexedDB";
@@ -226,14 +227,14 @@ function UploadPage() {
     try {
       for (const file of files) {
         const text = await file.text();
-        let data;
+        let data, metadata;
 
         try {
-          data = JSON.parse(text);
+          ({ questions: data, metadata } = parseLocalQuizBank(text));
         } catch (parseError) {
           setErrors((prev) => [
             ...prev,
-            `❌ Invalid JSON format in: ${file.name}`,
+            `❌ ${file.name}: ${parseError.message}`,
           ]);
           setLoading(false);
           return;
@@ -299,6 +300,7 @@ function UploadPage() {
         allData.push({
           name: file.name.replace(/\.json$/i, ""),
           questions: data,
+          ...(metadata ? { metadata } : {}),
         });
       }
 
