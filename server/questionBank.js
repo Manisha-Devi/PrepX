@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import {atomicPrivateWrite,readRegular} from "./protectedBackup.js";
+import {createImageCache} from "./imageCache.js";
 
 const supportedImageTypes = {
   ".gif": "image/gif",
@@ -127,7 +128,7 @@ async function getImageCount(assetDirectory, filename) {
   }
 }
 
-async function getImagesForQuestions(assetDirectory, filename, questions) {
+async function getImagesForQuestions(assetDirectory, filename, questions, imageCache) {
   const referencedNames = new Set();
   const imageTagPattern = /<img\b[^>]*\bid=['"]([^'"]+)['"][^>]*>/gi;
 
@@ -150,7 +151,10 @@ async function getImagesForQuestions(assetDirectory, filename, questions) {
 
   let imageFiles;
   try {
-    imageFiles = await fs.readdir(path.join(assetDirectory, filename));
+    const folder=path.join(assetDirectory,filename);
+    const stat=await fs.lstat(folder);
+    if(!stat.isDirectory()||stat.isSymbolicLink())throw Error("Unsafe image resource directory");
+    imageFiles=(await fs.readdir(folder,{withFileTypes:true})).filter(e=>e.isFile()).map(e=>e.name);
   } catch (error) {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -163,22 +167,15 @@ async function getImagesForQuestions(assetDirectory, filename, questions) {
 
   for (const reference of referencedNames) {
     const referenceStem = path.parse(reference).name.toLowerCase();
-    const match = available.find(
-      (imageName) =>
-        imageName.toLowerCase() === reference.toLowerCase() ||
-        path.parse(imageName).name.toLowerCase() === referenceStem,
-    );
+    // Exact extension wins; a WebP or other same-stem file remains a legacy fallback.
+    const match=available.find(name=>name.toLowerCase()===reference.toLowerCase())||
+      available.find(name=>path.parse(name).name.toLowerCase()===referenceStem);
 
     if (!match) continue;
 
-    const imageData = await fs.readFile(
-      path.join(assetDirectory, filename, match),
-    );
-    const mimeType = supportedImageTypes[path.extname(match).toLowerCase()];
-    images.push({
-      name: match,
-      data: `data:${mimeType};base64,${imageData.toString("base64")}`,
-    });
+    const mimeType=supportedImageTypes[path.extname(match).toLowerCase()];
+    const data=await imageCache.read(path.join(assetDirectory,filename,match),mimeType);
+    if(!images.some(image=>image.name===match))images.push({name:match,data});
   }
 
   return images;
@@ -210,7 +207,8 @@ export function assignQuestionIds(questions, bankKey, previous = []) {
   });
 }
 
-export function createQuestionBankService({ assetDirectory, resourceDirectory = assetDirectory, cacheBytes=16*1024*1024, cacheQuestions=25000, cacheFiles=128 }){
+export function createQuestionBankService({ assetDirectory, resourceDirectory = assetDirectory, cacheBytes=16*1024*1024, cacheQuestions=25000, cacheFiles=128, imageCacheBytes=8*1024*1024, imageCacheEntries=128 }){
+  const imageCache=createImageCache({maxBytes:imageCacheBytes,maxEntries:imageCacheEntries});
   if(![cacheBytes,cacheQuestions,cacheFiles].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Invalid question cache limits");
   const cache=new Map();
   let cachedBytes=0,cachedQuestions=0;
@@ -308,7 +306,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
           catch (error) { if (error.code !== "ENOENT") throw error; }
         }
         await atomicWrite(target, { metadata, questions: assignQuestionIds(file.questions, id, previous?.questions || []) });
-        evict(file.filename);
+        evict(file.filename);imageCache.clear();
       }
     });
     writeQueue = write.catch(() => {});
@@ -509,7 +507,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
       const images = await getImagesForQuestions(
         resourceDirectory,
         bankFile.metadata?.resources || filename,
-        sectionQuestions,
+        sectionQuestions,imageCache,
       );
       if (images.length > 0) fileImageMap[`${filename}.json`] = images;
     }
@@ -546,7 +544,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
         if(!q||found.has(id))ambiguous.add(id);
         if(q){found.set(id,{...structuredClone(q),section:filename});matched.push(q);}
       }
-      if(includeImages){const images=await getImagesForQuestions(resourceDirectory,bank.metadata?.resources||filename,matched);if(images.length)fileImageMap[filename+'.json']=images;}
+      if(includeImages){const images=await getImagesForQuestions(resourceDirectory,bank.metadata?.resources||filename,matched,imageCache);if(images.length)fileImageMap[filename+'.json']=images;}
     }
     const questions=ids.map(id=>ambiguous.has(id)?null:found.get(id)||null);
     return includeImages?{questions,fileImageMap}:questions;
@@ -559,6 +557,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     importUploadedFiles,
     listFiles:()=>withSnapshot(listFiles),
     selectQuestions:selections=>withSnapshot(()=>selectQuestions(selections)),
+    imageCacheStats:()=>imageCache.stats(),
     cacheStats:()=>({...stats,files:cache.size,sourceBytes:cachedBytes,questions:cachedQuestions}),
   };
 }
