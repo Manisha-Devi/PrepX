@@ -19,14 +19,14 @@ jobs:
         run: |
           npm audit --json > npm-audit-full.json || true
           npm audit --omit=dev --json > npm-audit-production.json || true
-          node -e 'for (const file of ["npm-audit-full.json","npm-audit-production.json"]) {const a=require("./"+file);if(!a.metadata)throw new Error("Audit unavailable: "+file);console.log(file,JSON.stringify(a.metadata.vulnerabilities));for(const [name,v] of Object.entries(a.vulnerabilities||{}))if(["high","critical"].includes(v.severity))console.log(name,v.severity,JSON.stringify(v.fixAvailable));}'
+          node -e 'for (const file of ["npm-audit-full.json","npm-audit-production.json"]) {const a=require("./"+file);if(!a.metadata)throw new Error("Audit unavailable: "+file);if(file.includes("production")&&(a.metadata.vulnerabilities.high||a.metadata.vulnerabilities.critical))throw new Error("High or critical production dependency vulnerability");console.log(file,JSON.stringify(a.metadata.vulnerabilities));for(const [name,v] of Object.entries(a.vulnerabilities||{}))if(["high","critical"].includes(v.severity))console.log(name,v.severity,JSON.stringify(v.fixAvailable));}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: dependency-security-audit
           path: npm-audit-*.json
       - run: npm run build
-      - run: node --test tests/indexedDBMigration.test.mjs tests/studentRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs
+      - run: node --test tests/indexedDBMigration.test.mjs tests/studentRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs tests/productionRelease.test.mjs
       - run: npm install --no-save --package-lock=false --legacy-peer-deps playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Run student visual smoke
@@ -47,7 +47,7 @@ jobs:
       - name: Checkout tested backend for real integration
         uses: actions/checkout@v4
         with:
-          ref: 1df03b71cf6ef612d8165d257c7ff6a62fcac66d
+          ref: 49fd20d9c609ba3bab7ee3476be9f8e494c18be0
           path: phase10-backend
       - run: npm ci --prefix phase10-backend
       - name: Build local integration bundle and run actual HTTPS E2E
