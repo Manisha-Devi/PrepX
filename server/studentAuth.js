@@ -323,13 +323,14 @@ function resumeMockClock(p,now){
   const finishMock=(data,id,p,now)=>{
     const correct=p.answers.filter((a,i)=>a!==null&&a===p.answerKey[i]).length,answered=p.answers.filter(a=>a!==null).length,wrong=answered-correct,total=p.questionIds.length;
     const marks=Number((correct*p.mock.marks-wrong*p.mock.penalty).toFixed(2)),maxMarks=Number((total*p.mock.marks).toFixed(2));
-    const record={attemptId:p.attemptId,quizId:p.quizId||p.attemptId,mode:"mock",questionIds:p.questionIds,optionOrders:p.optionOrders,answers:p.answers,canonicalAnswers:p.answers.map((a,i)=>a===null?null:p.optionOrders[i][a]),total,answered,correct,wrong,skipped:total-answered,marks,maxMarks,accuracy:answered?Math.round(correct/answered*10000)/100:0,scorePercent:Math.round(marks/maxMarks*10000)/100,scoreVerified:true,mock:p.mock,startedAt:p.startedAt,completedAt:Math.min(now,p.deadline),durationSeconds:Math.max(0,Math.round((Math.min(now,p.deadline)-p.startedAt)/1000))};
+    const record={attemptId:p.attemptId,quizId:p.quizId||p.attemptId,mode:"mock",...(p.examName?{examName:p.examName}:{}),questionIds:p.questionIds,optionOrders:p.optionOrders,answers:p.answers,canonicalAnswers:p.answers.map((a,i)=>a===null?null:p.optionOrders[i][a]),total,answered,correct,wrong,skipped:total-answered,marks,maxMarks,accuracy:answered?Math.round(correct/answered*10000)/100:0,scorePercent:Math.round(marks/maxMarks*10000)/100,scoreVerified:true,mock:p.mock,startedAt:p.startedAt,completedAt:Math.min(now,p.deadline),durationSeconds:Math.max(0,Math.round((Math.min(now,p.deadline)-p.startedAt)/1000))};
     if(Array.isArray(p.questionMeta)&&p.questionMeta.length===p.answers.length)Object.assign(record,summarizeQuestions(p.questionMeta,p.answers,p.answerKey));
     (data.quizHistory[id]??={})[p.attemptId]=record;delete data.activeExams[id][p.attemptId];return record;
   };
   const publicMock=p=>{const {answerKey,...rest}=p;return rest;};
   router.post("/mock-start",async(req,res)=>{
-    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf}=req.body||{};
+    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf,examName}=req.body||{};
+    if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
     if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(!Array.isArray(questionIds)||!questionIds.length||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId)||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!Number.isInteger(duration)||duration<1||duration>300||!Number.isFinite(marks)||marks<=0||marks*questionIds.length<.5-1e-9||marks*questionIds.length>2000+1e-9||!Number.isFinite(penalty)||penalty<0||penalty>10||typeof pattern!=="string"||pattern.length>100||typeof review!=="boolean")return fail(res,400,"Invalid mock configuration.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
@@ -348,7 +349,7 @@ function resumeMockClock(p,now){
       const attemptId=randomUUID(),quizId=quizRoot(data,id,retakeOf,attemptId,questionIds,"mock");
       if(!quizId)return null;
       const mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
-      return records[attemptId]={attemptId,quizId,mode:"mock",questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
+      return records[attemptId]={attemptId,quizId,mode:"mock",examName:data.quizHistory[id]?.[retakeOf]?.examName||examName,questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
     });
     if(!progress)return fail(res,409,"Attempt limit reached.");
     res.json({progress:publicMock(progress),serverNow:Date.now()});
@@ -462,8 +463,9 @@ function resumeMockClock(p,now){
     res.json({activeExams,serverNow:Date.now()});
   });
   router.post("/practice-progress",async(req,res)=>{
-    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf,mutationId}=req.body||{};
+    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf,mutationId,examName}=req.body||{};
     if(mutationId!==undefined&&!validId(mutationId))return fail(res,400,"Invalid mutation ID.");
+    if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
     if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
     const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions}:null;
@@ -477,7 +479,7 @@ function resumeMockClock(p,now){
       const previous=records[attemptId];
       if(previous?.mode==="mock")return null;
       // Only an identical operation with the same client-issued ID can replay.
-      const mutationHash=mutationId?fingerprint([version,questionIds,answers,currentIndex,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,config,retakeOf]):null;
+      const mutationHash=mutationId?fingerprint([version,questionIds,answers,currentIndex,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,config,retakeOf,examName]):null;
       if(previous?.lastMutationId===mutationId&&mutationId){
         return previous.version===version+1&&previous.lastMutationHash===mutationHash?previous:null;
       }
@@ -487,7 +489,7 @@ function resumeMockClock(p,now){
       if((previous?.version??0)!==version || (previous&&JSON.stringify(previous.questionIds)!==JSON.stringify(questionIds))) return null;
       if(previous&&JSON.stringify(previous.optionOrders??null)!==JSON.stringify(optionOrders??null))return null;
       if(!previous&&Object.keys(records).length>=50) return null;
-      return records[attemptId]={attemptId,quizId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(mutationId?{lastMutationId:mutationId,lastMutationHash:mutationHash}:{}),...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
+      return records[attemptId]={attemptId,quizId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",examName:previous?.examName||data.quizHistory[id]?.[retakeOf]?.examName||examName,...(mutationId?{lastMutationId:mutationId,lastMutationHash:mutationHash}:{}),...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
     });
     if(!result) return fail(res,409,"Progress conflict or limit reached.");
     res.json({progress:result});
@@ -500,7 +502,7 @@ function resumeMockClock(p,now){
       if(history[attemptId]) return history[attemptId].mode==="practice"?history[attemptId]:null;
       const progress=data.activeExams[id]?.[attemptId];
       if(!progress||progress.mode==="mock"||progress.version!==version) return null;
-      const record={attemptId,quizId:progress.quizId||attemptId,mode:"practice",...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
+      const record={attemptId,quizId:progress.quizId||attemptId,mode:"practice",...(progress.examName?{examName:progress.examName}:{}),...(progress.quizSettings?{quizSettings:progress.quizSettings}:{}),questionIds:progress.questionIds,answers:progress.answers,optionOrders:progress.optionOrders??null,canonicalAnswers:progress.canonicalAnswers??null,total:progress.questionIds.length,answered:progress.answers.filter(a=>a!==null).length,completedAt:Date.now(),scoreVerified:false};
       if(lookupQuestions && progress.optionOrders && progress.canonicalAnswers){
         const questions=await lookupQuestions(progress.questionIds);
         if(questions.every((q,i)=>q&&q.options.length===progress.optionOrders[i].length&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<q.options.length)){
