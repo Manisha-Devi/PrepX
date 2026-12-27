@@ -27,3 +27,5 @@ node_modules/
 students.json
 .students-initialized
 students-*.json
+
+coverage.lcov
