@@ -2,7 +2,7 @@ import StudentIcon from "../components/StudentIcon";
 import {StudentHeader} from "../components/StudentNavigation";
 import React,{useEffect,useState} from "react";
 import {Link,Navigate,useNavigate} from "react-router-dom";
-import {studentToken,studyRequest} from "../services/studentStudyApi";
+import {studentToken,studyRequest,loadSavedQuestions} from "../services/studentStudyApi";
 import dataManager from "../utils/dataManager";
 import {sessionFingerprint} from "../services/studentStudyApi";
 import "./StudentAccount.css";
@@ -21,13 +21,8 @@ export default function BookmarksPage(){
   if(!token)return;
   studyRequest("settings",undefined,token).then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});
   (async()=>{try{
-   const all=[];let offset=0;
-   while(true){
-    const page=await studyRequest("bookmarks?offset="+offset+"&limit=100",undefined,token);
-    if(!active)return;
-    all.push(...page.items);offset+=page.items.length;
-    if(offset>=page.total||!page.items.length){setItems(all);setTotal(page.total);break;}
-   }
+   const data=await loadSavedQuestions("bookmarks",token,()=>active);
+   if(active&&data){setItems(data.items);setTotal(data.total);}
   }catch(e){if(active)setError(e.message);}
   finally{if(active)setBusy(false);}})();
   return()=>{active=false;};

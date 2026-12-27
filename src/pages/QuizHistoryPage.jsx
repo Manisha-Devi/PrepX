@@ -6,7 +6,7 @@ import StudentIcon from "../components/StudentIcon";
 import SubjectPerformance from "../components/SubjectPerformance";
 export default function QuizHistoryPage(){
  const navigate=useNavigate(),[rows,setRows]=useState(null),[error,setError]=useState(""),[search,setSearch]=useState(""),[sort,setSort]=useState("latest"),[mode,setMode]=useState("all"),[dark,setDark]=useState(false);
- useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy(),studyRequest("settings")]).then(([d,s])=>{if(active){setRows(d.history||[]);setDark(!!s.settings.dark);if(d.submissionRecoveryError)setError((d.pendingSubmissions?d.pendingSubmissions+" completed quiz(es) awaiting sync. ":"")+d.submissionRecoveryError);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
+ useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy("summary"),studyRequest("settings")]).then(([d,s])=>{if(active){setRows(d.history||[]);setDark(!!s.settings.dark);if(d.submissionRecoveryError)setError((d.pendingSubmissions?d.pendingSubmissions+" completed quiz(es) awaiting sync. ":"")+d.submissionRecoveryError);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
  const [detail,setDetail]=useState(null),[busy,setBusy]=useState(false);
  async function openResult(id){
   setBusy(true);setError("");try{setDetail(await studyRequest("history/"+encodeURIComponent(id)));}catch(e){setError(e.message);}finally{setBusy(false);}

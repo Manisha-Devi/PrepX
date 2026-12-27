@@ -295,7 +295,8 @@ function SectionSetupPage() {
         const response = await fetch(`${API_BASE_URL}/api/question-bank/select`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ files })
+          body: JSON.stringify({ files }),
+          signal: AbortSignal.timeout(30000)
         });
         const result = await response.json();
         if (!response.ok) {

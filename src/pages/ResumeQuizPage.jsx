@@ -9,7 +9,7 @@ import "./StudentDashboard.css";
 export default function ResumeQuizPage(){
  const [records,setRecords]=useState([]),[message,setMessage]=useState(""),[busy,setBusy]=useState(true),[dark,setDark]=useState(false),[mode,setMode]=useState("all"),[now,setNow]=useState(Date.now());
  const navigate=useNavigate();
- useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([studyRequest("mock-pause-incomplete",{}),studyRequest("settings")]).then(async ([paused,s])=>{const d=await loadStudy();if(active){setRecords(d.activeExams||paused.activeExams||[]);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setMessage(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[navigate]);
+ useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([studyRequest("mock-pause-incomplete",{}),studyRequest("settings")]).then(async ([paused,s])=>{const d=await loadStudy("active");if(active){setRecords(d.activeExams||paused.activeExams||[]);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setMessage(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[navigate]);
  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[]);
  async function resume(record){
  setBusy(true);setMessage("");

@@ -1,3 +1,4 @@
+import {loadQuestionBank} from "../services/publicQuestionApi";
 import StudentIcon from "../components/StudentIcon";
 import {StudentHeader} from "../components/StudentNavigation";
 import React,{useEffect,useRef,useState} from "react";
@@ -113,7 +114,7 @@ function MockExamDropdown({exam,patterns,onSelect,disabled}){
 
 export default function MockTestSetup(){
  const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(true),[review,setReview]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false);
- useEffect(()=>{if(!studentToken()){navigate("/login",{replace:true});return;}let active=true;studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});fetch(base+"/api/question-bank",{signal:AbortSignal.timeout(20000)}).then(async r=>{if(!r.ok)throw new Error("Question bank unavailable");return r.json();}).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
+ useEffect(()=>{if(!studentToken()){navigate("/login",{replace:true});return;}let active=true;studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});loadQuestionBank(base).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
  const available=banksFor(files,pattern),total=target,limit=maxQuestions(available),totalMarks=round(total*marks);
  const terms=search.toLowerCase().split(",").map(t=>t.trim()).filter(Boolean);
  const visible=available.filter(f=>!terms.length||terms.some(t=>[title(f),f.filename,...indexOf(f)].join(" ").toLowerCase().includes(t)));

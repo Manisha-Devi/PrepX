@@ -12,7 +12,7 @@ const accuracy=r=>r.correct+r.wrong?Math.round(r.correct/(r.correct+r.wrong)*100
 const pct=n=>n===null?"—":n+"%";
 export default function PerformanceAnalysis(){
  const navigate=useNavigate(),[data,setData]=useState(null),[mode,setMode]=useState("all"),[days,setDays]=useState(7),[dark,setDark]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
- useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy(),studyRequest("settings")]).then(([d,s])=>{if(active){setData(d);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
+ useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy("summary"),studyRequest("settings")]).then(([d,s])=>{if(active){setData(d);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
  const now=Date.now(),history=(data?.history||[]).filter(r=>(mode==="all"||r.mode===mode)&&(!days||r.completedAt>=now-days*86400000));
  const scored=history.filter(r=>r.scoreVerified&&Number.isFinite(r.correct)&&Number.isFinite(r.wrong)&&Number.isFinite(r.skipped)),correct=sum(scored,"correct"),wrong=sum(scored,"wrong"),skipped=sum(scored,"skipped"),attempted=correct+wrong,total=attempted+skipped;
  const timed=scored.filter(r=>Number.isFinite(r.durationSeconds)&&r.durationSeconds>=0&&r.answered>0),avg=timed.length?Math.round(sum(timed,"durationSeconds")/sum(timed,"answered")):null;
