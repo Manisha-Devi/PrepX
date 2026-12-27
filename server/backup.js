@@ -31,11 +31,12 @@ export async function buildBackup({ dataDirectory, assetDirectory, resourceDirec
       if (entry.isDirectory()) { await walk(source, dest); continue; }
       if (!entry.isFile()) throw new Error("Unsupported backup file type");
       const stat = await fs.lstat(source);
-      if (!stat.isFile()) throw new Error("Invalid backup file");
+      if (!stat.isFile() || stat.nlink !== 1) throw new Error("Invalid backup file");
       const stream = Readable.from((async function* () {
         const file = await fs.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
         try {
-          if (!(await file.stat()).isFile()) throw new Error("Invalid backup file");
+          const opened = await file.stat();
+          if (!opened.isFile() || opened.nlink !== 1) throw new Error("Invalid backup file");
           for await (const chunk of file.createReadStream({ autoClose: false })) yield chunk;
         } finally { await file.close(); }
       })(), { objectMode: false });
