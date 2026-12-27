@@ -299,4 +299,63 @@ try{
   assert.deepEqual(largeErrors,[]);
   console.log("PHASE8_BROWSER_BENCHMARK "+JSON.stringify({questions:5000,initialMs,threeJumpsMs,originalJpegChars:fixture.jpeg.length,webpChars:optimized.length}));
  }finally{await large.close();}
+ // Real IndexedDB + offline browser context: save, reload, submit, reconnect.
+ const offlineContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:360,height:800}});
+ const offlinePage=await offlineContext.newPage(),offlineErrors=[];
+ offlinePage.on("pageerror",e=>offlineErrors.push(e.message));offlinePage.on("dialog",d=>d.accept());
+ let remote=null,completed=null,completionCount=0;
+ const offlineId="offline-attempt",origin="https://127.0.0.1:4173";
+ await offlineContext.addCookies([{name:"__Secure-vn_session",value:cookieValue,domain:"127.0.0.1",path:"/api/auth",httpOnly:true,secure:true,sameSite:"Strict"}]);
+ await offlineContext.route("**/api/**",async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+  let body={};
+  if(path==="/api/question-bank")body=bank;
+  else if(path==="/api/auth/me")body={user};
+  else if(path.startsWith("/api/auth/practice-status/"))body={progress:remote,record:completed};
+  else if(path==="/api/auth/practice-progress"){
+   const p=route.request().postDataJSON();assert.equal(p.attemptId,offlineId);
+   if(remote?.lastMutationId===p.mutationId)body={progress:remote};
+   else{assert.equal(p.version,remote?.version||0);remote={...p,mode:"practice",version:p.version+1,lastMutationId:p.mutationId};body={progress:remote};}
+  }else if(path==="/api/auth/complete-practice"){
+   const p=route.request().postDataJSON();
+   if(!completed){assert.equal(p.version,remote.version);completed={...remote,mode:"practice",completedAt:Date.now()};completionCount++;remote=null;}
+   body={record:completed};
+  }else if(path==="/api/auth/study")body={history:completed?[completed]:[],activeExams:remote?[remote]:[]};
+  else if(path==="/api/auth/settings")body={settings:settings(false)};
+  else if(path==="/api/auth/mock-pause-incomplete")body={activeExams:[]};
+  else if(path==="/api/auth/devices")body={devices:[]};
+  return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(body)});
+ });
+ try{
+  await offlinePage.goto(origin+"/?mode=quick");
+  await offlinePage.locator(".vn-folder-button").first().waitFor();
+  await offlinePage.evaluate(async({sessionId,offlineId,question,quizSettings})=>{
+   localStorage.setItem("vidyaneer.student.session","cookie:"+sessionId);
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("quizDatabase",4);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+   await new Promise((resolve,reject)=>{const tx=db.transaction(["examData","userSettings"],"readwrite"),store=tx.objectStore("examData"),settings=tx.objectStore("userSettings");for(const [id,data] of Object.entries({finalQuiz:[question],fileImageMap:{},examState:{answers:{},review:{},current:0,fiftyFiftyUsed:{}},examMeta:{startedAt:Date.now(),studentAttemptId:offlineId,studentSession:sessionId,studentVersion:0,quizSettings}}))store.put({id,data});for(const [id,value] of Object.entries({practiceMode:true,enableDrawing:false,quizTime:10,darkMode:false,retryMode:false}))settings.put({id,value});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
+  },{sessionId,offlineId,question,quizSettings});
+  await offlinePage.goto(origin+"/exam");
+  await offlinePage.locator(".q-text").waitFor();
+  // Stop API traffic while leaving the app shell available for deterministic reload.
+  await offlineContext.setOffline(true);
+  await offlinePage.getByLabel("Option B",{exact:true}).click();
+  const readLocal=async key=>offlinePage.evaluate(async key=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",4);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});try{return await new Promise((resolve,reject)=>{const r=db.transaction("examData","readonly").objectStore("examData").get(key);r.onsuccess=()=>resolve(r.result?.data);r.onerror=()=>reject(r.error);});}finally{db.close();}},key);
+  const poll=async predicate=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,100));}throw Error("Offline recovery polling timed out");};
+  const pendingKey="studentPending:"+sessionId+":"+offlineId,submissionKey="studentSubmission:"+sessionId+":"+offlineId;
+  await poll(async()=> (await readLocal(pendingKey))?.answers?.[0]===1);
+  assert.equal((await readLocal("examState")).answers[0],1);
+  await offlinePage.locator("button.submit").click();
+  await offlinePage.locator(".submit-modal-btn.confirm-btn").click();
+  await offlinePage.waitForURL("**/result");
+  assert.equal((await readLocal(submissionKey)).answers[0],1);
+  assert.ok((await readLocal("examMeta")).localCompletedAt);
+  await offlineContext.setOffline(false);
+  await poll(()=>completionCount===1);
+  await poll(async()=>!(await readLocal(submissionKey)));
+  assert.deepEqual(completed.answers,[1]);
+  assert.equal(completionCount,1);
+  assert.deepEqual(offlineErrors,[]);
+  console.log("Passed real IndexedDB offline answer, atomic submission queue, reconnect and exactly-once cloud completion");
+ }finally{await offlineContext.close();}
 }finally{await browser.close();}

@@ -461,7 +461,7 @@ function ExamPage() {
   useEffect(() => {
     const saveExamState = async () => {
       try {
-        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed }))setSyncStatus('Local storage failed — do not close this quiz');
+        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.studentAttemptId }))setSyncStatus('Local storage failed — do not close this quiz');
       } catch (error) {
         console.error('Error saving exam state:', error);
       }

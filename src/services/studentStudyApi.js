@@ -95,6 +95,21 @@ export function recoverPending(owner=studentToken()){
     const prefix="studentSubmission:"+fingerprint+":",progressPrefix="studentPending:"+fingerprint+":";
     const submissions=keys.filter(k=>typeof k==="string"&&k.startsWith(prefix)).map(k=>k.slice(prefix.length));
     const progress=keys.filter(k=>typeof k==="string"&&k.startsWith(progressPrefix)).map(k=>k.slice(progressPrefix.length)).filter(id=>!submissions.includes(id));
+    // A local answer may have committed immediately before the debounce/network save.
+    // Reconstruct only the matching unfinished local attempt, without guessing the option order.
+    const meta=await readRecord("examMeta"),state=await readRecord("examState"),quiz=await readRecord("finalQuiz");
+    if(meta?.studentSession===fingerprint&&meta.studentAttemptId&&!meta.localCompletedAt&&!meta.mock&&Array.isArray(quiz)&&quiz.length&&state&&!submissions.includes(meta.studentAttemptId)){
+     const id=meta.studentAttemptId;
+     const snapshot={attemptId:id,...(meta.retakeOf?{retakeOf:meta.retakeOf}:{}),...(meta.quizSettings?{quizSettings:meta.quizSettings}:{}),questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),answers:quiz.map((_,i)=>Number.isInteger(state.answers?.[i])?state.answers[i]:null),currentIndex:state.current??0,reviewFlags:quiz.map((_,i)=>!!state.review?.[i]),fiftyFiftyFlags:quiz.map((_,i)=>!!state.fiftyFiftyUsed?.[i]),hiddenOptions:quiz.map((_,i)=>Array.isArray(state.fiftyFiftyUsed?.[i])?state.fiftyFiftyUsed[i]:null)};
+     // Only stage when a journal exists or the current local state has unsynced edits.
+     if(progress.includes(id)&&state.localDirty===true){
+      await attemptLock(id,owner,async fp=>{
+       const latest=await readRecord("examMeta"),latestState=await readRecord("examState");
+       if(latest?.studentAttemptId===id&&latest.studentSession===fp&&!latest.localCompletedAt&&equal(latestState,state)&&!await readRecord(submissionKey(fp,id)))await stageSnapshot(id,snapshot,meta.studentVersion||0,fp);
+      });
+      if(!progress.includes(id))progress.push(id);
+     }
+    }
     for(const [ids,submit] of [[submissions,true],[progress,false]]){
      for(const id of ids){
       if(studentToken()!==owner)throw new Error("Student session changed");
