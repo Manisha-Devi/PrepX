@@ -28,3 +28,4 @@ jobs:
           path: npm-audit-*.json
       - run: npm test
       - run: npm run benchmark
+      - run: npm run benchmark:api

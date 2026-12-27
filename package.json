@@ -7,7 +7,8 @@
     "dev": "node server/index.js",
     "test": "node --test",
     "start": "node server/index.js",
-    "benchmark": "node scripts/benchmarkLowDB.mjs"
+    "benchmark": "node scripts/benchmarkLowDB.mjs",
+    "benchmark:api": "node scripts/benchmarkApi.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",

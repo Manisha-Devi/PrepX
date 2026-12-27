@@ -55,8 +55,13 @@ const app = createApiApp({questionBank,studentRouter,backupHandler:createBackupH
 const port = Number(process.env.PORT) || 5000;
 
 
-app.listen(port, "0.0.0.0", () => {
+const server=app.listen(port, "0.0.0.0", () => {
   console.log(
     `Quiz backend API listening on port ${port}`,
   );
 });
+
+// Bound request reception; do not cancel a durable transaction after it starts.
+server.requestTimeout=60000;
+server.headersTimeout=15000;
+server.keepAliveTimeout=5000;

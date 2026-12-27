@@ -1,4 +1,5 @@
 import express from "express";
+import {sendPublicJson} from "./apiPerformance.js";
 import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
 
 export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000}) {
@@ -17,6 +18,8 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   const importJson=express.json({limit:"15mb"});
   app.use("/api",(_req,res,next)=>{res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'","Permissions-Policy":"camera=(), microphone=(), geolocation=()"});next();});
   app.disable("x-powered-by");
+  app.disable("etag"); // Only explicitly public content receives validators.
+  app.use("/api",(_req,res,next)=>{res.set("Cache-Control","no-store");next();});
   const allowedOrigins = new Set((env.CORS_ORIGINS || "")
     .split(",").map(value => value.trim()).filter(Boolean));
   app.use("/api", (request, response, next) => {
@@ -44,8 +47,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   app.get("/api/backup/download", backupLimit, backupHandler);
   
   app.get("/api/question-bank", publicLimit, async (_request, response) => {
-    response.set("Cache-Control", "no-store");
-    response.json({ schemaVersion: 2, files: await questionBank.listFiles() });
+    await sendPublicJson(_request,response,{schemaVersion:2,files:await questionBank.listFiles()},{revalidate:true});
   });
   
   app.post("/api/question-bank/import-bundled", adminLimit, admin, async (_request, response) => {
@@ -68,7 +70,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   
   app.post("/api/question-bank/select", publicLimit, normalJson, validateJsonBody, requireFiles, validateSelection(maxSelection), async (request, response) => {
     const result = await questionBank.selectQuestions(request.body?.files);
-    response.json(result);
+    await sendPublicJson(request,response,result);
   });
   
   app.use((error, _request, response, next) => {
