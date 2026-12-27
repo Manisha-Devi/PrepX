@@ -3,7 +3,7 @@ import {createMonitoring,monitoringAdmin} from "./monitoring.js";
 import {sendPublicJson} from "./apiPerformance.js";
 import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
 
-export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000,monitor=createMonitoring({env})}) {
+export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000,ready=()=>({ok:false,release:null}),monitor=createMonitoring({env})}) {
   const app = express();
   app.use((req,res,next)=>req.path.startsWith("/api/")?monitor.middleware(req,res,next):next());
   const hops = env.TRUST_PROXY_HOPS;
@@ -48,6 +48,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
     response.json({ ok: true, questionBankSchema: 2 });
   });
   
+  app.get("/api/ready",publicLimit,(_req,res)=>{const result=ready();res.status(result.ok?200:503).json(result);});
   app.get("/api/backup/download", backupLimit, backupHandler);
   
   app.get("/api/question-bank", publicLimit, async (_request, response) => {

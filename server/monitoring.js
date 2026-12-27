@@ -4,7 +4,7 @@ import process from "node:process";
 const bounds=[5,10,25,50,100,250,500,1000,2000,5000,10000,30000,60000,Infinity];
 const authRoutes=new Set("register login request-verification forgot-password verify-email reset-password session-cookie study revision revision-start wrong-questions bookmarks saved-practice mock-start mock-progress mock-pause mock-pause-incomplete practice-progress complete-practice weak-topic-practice discard-practice me profile settings remove-device devices logout-other-devices logout".split(" "));
 const attemptRoutes=new Set(["mock-resume","history","practice-status","practice-resume"]);
-const routes=new Set(["/api/health","/api/question-bank","/api/question-bank/select","/api/question-bank/import","/api/question-bank/import-bundled","/api/backup/download"]);
+const routes=new Set(["/api/health","/api/ready","/api/question-bank","/api/question-bank/select","/api/question-bank/import","/api/question-bank/import-bundled","/api/backup/download"]);
 export function routeLabel(path){
  if(routes.has(path))return path;
  const match=/^\/api\/auth\/([a-z-]+)(\/[^/]+)?$/.exec(path);
@@ -105,5 +105,5 @@ export function createMonitoring({env={},now=Date.now,clock=()=>performance.now(
   finally{sampling=false;}
  }
  function start(db){void sample(db);const timer=setInterval(()=>{void sample(db);},config.intervalMs);timer.unref?.();return()=>clearInterval(timer);}
- return {middleware,snapshot,evaluate,sample,start,configureBackup,backupTask,applicationError(req){totalApplicationErrors++;log("application_error",{requestId:req.vnRequestId||null,route:routeLabel(req.originalUrl?.split("?")[0]||"")});},log};
+ return {intervalMs:config.intervalMs,backupMaxAgeHours:config.backupMaxAgeHours,middleware,snapshot,evaluate,sample,start,configureBackup,backupTask,applicationError(req){totalApplicationErrors++;log("application_error",{requestId:req.vnRequestId||null,route:routeLabel(req.originalUrl?.split("?")[0]||"")});},log};
 }

@@ -80,7 +80,7 @@ export function createBackupHandler({ dataDirectory, assetDirectory, resourceDir
       });
     } catch (error) {
       if (!response.headersSent && !response.destroyed) next(error);
-      else console.error("Backup stream interrupted:", error.message);
+      else console.error(JSON.stringify({timestamp:new Date().toISOString(),event:"backup_stream_interrupted"}));
     }
     finally { busy = false; }
   };
