@@ -2,7 +2,7 @@ import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import StudentBookmark from "../components/StudentBookmark";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {safeQuestionImage,escapeHtmlAttribute} from "../utils/questionHtml";
+import {indexQuizImages,injectQuizImages} from "../utils/quizImages";
 import { useSwipeable } from 'react-swipeable';
 import QuestionViewer from '../components/QuestionViewer';
 import QuestionNavigator from '../components/QuestionNavigator';
@@ -196,53 +196,17 @@ function ExamPage() {
       }
       mockVersion.current=restoredMeta.mock?.serverVersion||0;
       setExamMeta(restoredMeta);
+      try{setImageMap(indexQuizImages(await dataManager.getFileImageMap()));}catch(error){console.error("Could not load image map",error);}
       setExamReady(true);
 
       // Load images after questions are loaded
-      await loadMissingImages();
+
     };
 
     loadExamData();
   }, [navigate]);
 
   // Function to load missing images from IndexedDB jsonImages store
-  const loadMissingImages = async () => {
-    try {
-      const missingImages = document.querySelectorAll('img[data-missing-image]');
-      if (missingImages.length === 0) return;
-
-      console.log(`Found ${missingImages.length} missing images, attempting to load from IndexedDB...`);
-
-      // Try common JSON file names
-      const possibleJsonNames = ['Image_Demo', 'KaTeX Demo', 'Art and Culture jk'];
-      
-      for (const img of missingImages) {
-        const imageName = img.getAttribute('data-missing-image');
-        let imageData = null;
-
-        for (const jsonName of possibleJsonNames) {
-          try {
-            imageData = await dataManager.getImageFromJSONImagesStore(jsonName, imageName);
-            if (safeQuestionImage(imageData)) {
-              console.log(`✅ Found missing image ${imageName} in ${jsonName}`);
-              img.src = safeQuestionImage(imageData);
-              img.removeAttribute('data-missing-image');
-              break;
-            }
-          } catch (error) {
-            // Continue to next JSON file
-          }
-        }
-
-        if (!imageData) {
-          console.warn(`❌ Could not find image ${imageName} in any JSON file`);
-        }
-      }
-    } catch (error) {
-      console.error('Error loading missing images:', error);
-    }
-  };
-
   useEffect(() => {
     const saveExamState = async () => {
       try {
@@ -303,7 +267,7 @@ function ExamPage() {
   // Generate sections with proper numbering and grouping - memoized for performance
   const sections = useMemo(() => {
     // First, group questions by section maintaining order
-    const sectionGroups = {};
+    const sectionGroups = Object.create(null);
     const sectionOrder = [];
 
     questions.forEach((question, index) => {
@@ -312,7 +276,7 @@ function ExamPage() {
         sectionGroups[sectionName] = [];
         sectionOrder.push(sectionName);
       }
-      sectionGroups[sectionName].push({ ...question, originalIndex: index });
+      sectionGroups[sectionName].push(index);
     });
 
     // Create sections with continuous numbering in correct order
@@ -369,6 +333,23 @@ function ExamPage() {
     const status=windowStatus(sectionOf(mock.windows,index));
     return !status||status.state==="locked";
   };
+  // Compute navigation display locks once per section; action-time locks remain authoritative.
+  const navWindows=examMeta.mock?.windows;
+  const navLockKey=navWindows?navWindows.map((_,index)=>windowStatus(index)?.state==="locked"?"1":"0").join(""):"";
+  const navigatorLocked=useMemo(()=>{
+    if(!navWindows)return ()=>false;
+    return index=>{const section=sectionOf(navWindows,index);return section<0||navLockKey[section]==="1";};
+  },[navWindows,navLockKey]);
+  const jumpNavigator=useCallback(i=>{
+                    if(examMeta.mock?.windows){navigateQuestionRef.current?.(i);return;}
+                    setCurrent(i);
+                    // Notify DrawingOverlay about question change
+                    window.currentQuestionIndex = i;
+                    const event = new CustomEvent('questionChanged', { 
+                      detail: { questionIndex: i } 
+                    });
+                    window.dispatchEvent(event);
+  },[examMeta.mock?.windows]);
   // Jump to section's first question - memoized
   const jumpToSection = useCallback((sectionIndex) => {
     const section = sections[sectionIndex];
@@ -822,63 +803,9 @@ function ExamPage() {
   }, [current, questions.length, toggleDarkMode, toggleBoldMode, handleClear, enableDrawing, goNext, goPrev, fiftyFiftyUsed, handleOption, practiceMode, toggleReview, handleNext, handleSubmit]);
 
   // Memoize image injection for performance
-  const [imageMap, setImageMap] = useState({});
-
-  useEffect(() => {
-    const loadImageMap = async () => {
-      try {
-        const mapResult = await dataManager.getFileImageMap();
-        console.log('Loaded fileImageMap from IndexedDB:', mapResult);
-        
-        const flatMap = {};
-        
-        // Handle the fileImageMap structure properly
-        Object.entries(mapResult).forEach(([fileName, images]) => {
-          if (images && Array.isArray(images)) {
-            images.forEach(({ name, data }) => {
-              if (name && data) {
-                flatMap[name] = data;
-                // Also add with common extensions for fallback
-                flatMap[`${name}.png`] = data;
-                flatMap[`${name}.jpg`] = data;
-                flatMap[`${name}.jpeg`] = data;
-              }
-            });
-          }
-        });
-        
-        console.log('Processed image map for injection:', Object.keys(flatMap));
-        setImageMap(flatMap);
-      } catch (error) {
-        console.error('Error loading image map:', error);
-      }
-    };
-
-    loadImageMap();
-  }, []);
-
-  const injectImageSources = useCallback((html) => {
-    if (!html || typeof html !== 'string') return html;
-    
-    return html.replace(/<img\s+[^>]*id=['"]([^'"]+)['"][^>]*>/g, (match, id) => {
-      // Try different variations of the image name
-      let src = imageMap[id] || 
-                imageMap[id.replace(/\.(png|jpg|jpeg)$/i, '')] ||
-                imageMap[`${id}.png`] ||
-                imageMap[`${id}.jpg`] ||
-                imageMap[`${id}.jpeg`] ||
-                '';
-      
-      if (src) {
-        console.log(`✅ Found image for ID: ${escapeHtmlAttribute(id)}`);
-        return `<img id="${escapeHtmlAttribute(id)}" src="${escapeHtmlAttribute(safeQuestionImage(src))}" alt="${escapeHtmlAttribute(id)}" style="max-width: 100%; height: auto;" />`;
-      } else {
-        console.warn(`❌ No image found for ID: ${escapeHtmlAttribute(id)}`);
-        // Try to fetch from IndexedDB as fallback
-        return `<img id="${escapeHtmlAttribute(id)}" src="" alt="${escapeHtmlAttribute(id)}" data-missing-image="${escapeHtmlAttribute(id)}" style="max-width: 100%; height: auto; border: 1px dashed #ccc;" />`;
-      }
-    });
-  }, [imageMap]);
+  const [imageMap,setImageMap]=useState(()=>indexQuizImages());
+   const imageSection=questions[current]?.section;
+  const injectImageSources=useCallback(html=>injectQuizImages(html,imageMap,imageSection),[imageMap,imageSection]);
 
   const swipeHandlers = useSwipeable({
     onSwipedLeft: goNext,
@@ -1030,15 +957,6 @@ function ExamPage() {
     loadStoredData();
   }, []);
 
-  // Load missing images after component updates
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      loadMissingImages();
-    }, 500); // Small delay to ensure DOM is updated
-
-    return () => clearTimeout(timer);
-  }, [current, imageMap]); // Re-run when question changes or imageMap updates
-
   if (!questions.length || !sections.length) return <div className="exam-ui"><LoadingState label="Loading exam…"/></div>;
 
   return (
@@ -1150,17 +1068,8 @@ function ExamPage() {
                   current={current}
                   answers={answers}
                   review={review}
-                  isLocked={isQuestionLocked}
-                  onJump={(i) => {
-                    if(examMeta.mock?.windows){navigateQuestionRef.current?.(i);return;}
-                    setCurrent(i);
-                    // Notify DrawingOverlay about question change
-                    window.currentQuestionIndex = i;
-                    const event = new CustomEvent('questionChanged', { 
-                      detail: { questionIndex: i } 
-                    });
-                    window.dispatchEvent(event);
-                  }}
+                  isLocked={navigatorLocked}
+                  onJump={jumpNavigator}
                 />
               </div>
             </div>

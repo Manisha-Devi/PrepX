@@ -2,6 +2,9 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import './styles/QuestionNavigator.css';
 
+const NavDot=React.memo(function NavDot({index,status,locked,onJump}){
+ return <button key={index} className={`nav-dot ${status}`} disabled={locked} onClick={()=>onJump(index)} aria-label={`Question ${index+1}`} title={`Q${index+1} - ${status.replace("-"," ")}${locked?" (Locked)":""}`}>{index+1}</button>;
+});
 const QuestionNavigator = React.memo(function QuestionNavigator({
   totalQuestions,
   current,
@@ -46,7 +49,10 @@ const QuestionNavigator = React.memo(function QuestionNavigator({
     };
   };
 
-  const counts = countStatus();
+  const counts = React.useMemo(countStatus,[totalQuestions,answers,review]);
+  const jumpRef=React.useRef(onJump);
+  React.useLayoutEffect(()=>{jumpRef.current=onJump;},[onJump]);
+  const jump=React.useCallback(i=>jumpRef.current(i),[]);
 
   const handleTypeToggle = (type) => {
     setSelectedTypes((prev) => {
@@ -58,7 +64,7 @@ const QuestionNavigator = React.memo(function QuestionNavigator({
     });
   };
 
-  const filteredIndexes = Array.from(
+  const filteredIndexes = React.useMemo(()=>Array.from(
     { length: totalQuestions },
     (_, i) => i,
   ).filter((i) => {
@@ -80,23 +86,12 @@ const QuestionNavigator = React.memo(function QuestionNavigator({
       return true;
 
     return false;
-  });
+  }),[totalQuestions,current,answers,review,selectedTypes]);
 
   return (
     <div className="question-navigator">
       <div className="navigator-grid">
-        {filteredIndexes.map((i) => (
-          <button
-            key={i}
-            className={`nav-dot ${getStatus(i)}`}
-            disabled={isLocked(i)}
-            onClick={() => onJump(i)}
-            aria-label={`Question ${i + 1}`}
-            title={`Q${i + 1} - ${getStatus(i).replace("-", " ")}${isLocked(i)?" (Locked)":""}`}
-          >
-            {i + 1}
-          </button>
-        ))}
+        {filteredIndexes.map(i=><NavDot key={i} index={i} status={getStatus(i)} locked={isLocked(i)} onJump={jump}/>)}
       </div>
 
       <div className="legend">

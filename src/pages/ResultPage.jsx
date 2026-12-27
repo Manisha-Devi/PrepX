@@ -1,8 +1,8 @@
-import {safeQuestionImage,escapeHtmlAttribute} from "../utils/questionHtml";
+import {indexQuizImages,injectQuizImages} from "../utils/quizImages";
 import StudentBookmark from "../components/StudentBookmark";
 import {studentToken,sessionFingerprint,startHistoryRetake,studyRequest,loadStudy} from "../services/studentStudyApi";
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSwipeable } from 'react-swipeable';
 import QuestionCard from '../components/QuestionCard';
@@ -26,104 +26,7 @@ function ResultPage() {
   const [retryCompleted, setRetryCompleted] = useState({});
   const navigate = useNavigate();
 
-  // Function to process questions and replace image references with actual data
-  const processQuestionsWithImages = async (questions, fileImageMap) => {
-    const processedQuestions = [];
-    
-    for (const question of questions) {
-      const processedQuestion = { ...question };
-      
-      // Process question text
-      if (question.question) {
-        processedQuestion.question = await replaceImageReferences(question.question, fileImageMap);
-      }
-      
-      // Process options
-      if (question.options && Array.isArray(question.options)) {
-        processedQuestion.options = await Promise.all(
-          question.options.map(option => replaceImageReferences(option, fileImageMap))
-        );
-      }
-      
-      // Process explanation
-      if (question.explanation) {
-        processedQuestion.explanation = await replaceImageReferences(question.explanation, fileImageMap);
-      }
-      
-      processedQuestions.push(processedQuestion);
-    }
-    
-    return processedQuestions;
-  };
-
-  // Function to replace image references with actual image data
-  const replaceImageReferences = async (text, fileImageMap) => {
-    if (!text || typeof text !== 'string') return text;
-    
-    // Find img tags with id attributes
-    const imgRegex = /<img[^>]*id=['"]([^'"]*?)['"][^>]*>/g;
-    let processedText = text;
-    let match;
-    
-    while ((match = imgRegex.exec(text)) !== null) {
-      const imageName = match[1];
-      console.log(`Looking for image: ${imageName}`);
-      
-      // Search for image in fileImageMap
-      let imageData = null;
-      for (const [fileName, images] of Object.entries(fileImageMap)) {
-        if (images && Array.isArray(images)) {
-          const foundImage = images.find(img => 
-            img.name === imageName || 
-            img.name === imageName.replace('.png', '') ||
-            img.name === imageName.replace('.jpg', '') ||
-            img.name === imageName.replace('.jpeg', '')
-          );
-          if (foundImage) {
-            imageData = foundImage.data;
-            console.log(`Found image ${imageName} in ${fileName}`);
-            break;
-          }
-        }
-      }
-      
-      // If not found in fileImageMap, try IndexedDB jsonImages store
-      if (!imageData) {
-        try {
-          // Try different JSON file names
-          const possibleJsonNames = ['Image_Demo', 'KaTeX Demo', 'Art and Culture jk'];
-          for (const jsonName of possibleJsonNames) {
-            imageData = await dataManager.getImageFromJSONImagesStore(jsonName, imageName);
-            if (imageData) {
-              console.log(`Found image ${imageName} in jsonImages store for ${jsonName}`);
-              break;
-            }
-            
-            // Also try without file extension
-            const nameWithoutExt = imageName.replace(/\.(png|jpg|jpeg)$/i, '');
-            imageData = await dataManager.getImageFromJSONImagesStore(jsonName, nameWithoutExt);
-            if (imageData) {
-              console.log(`Found image ${nameWithoutExt} in jsonImages store for ${jsonName}`);
-              break;
-            }
-          }
-        } catch (error) {
-          console.error(`Error fetching image ${imageName} from jsonImages store:`, error);
-        }
-      }
-      
-      if (imageData) {
-        // Replace the img tag with the actual image data
-        const newImgTag = match[0].replace(/id=['"][^'"]*['"]/, `src="${escapeHtmlAttribute(safeQuestionImage(imageData))}"`);
-        processedText = processedText.replace(match[0], newImgTag);
-        console.log(`✅ Replaced image reference for ${imageName}`);
-      } else {
-        console.warn(`❌ Image not found: ${imageName}`);
-      }
-    }
-    
-    return processedText;
-  };
+  const [imageMap,setImageMap]=useState(()=>indexQuizImages());
 
   useEffect(() => {
     const loadResultData = async () => {
@@ -161,12 +64,12 @@ function ResultPage() {
         });
 
         // Process questions and replace image references with actual image data
-        const processedQuestions = await processQuestionsWithImages(questions || [], fileImageMap || {});
+        setImageMap(indexQuizImages(fileImageMap));
 
         const config=(await dataManager.getExamData('examMeta'))?.mock||null;
         setMock(config);
         if(config) setMockCloud(await dataManager.getExamResults('mockCloud:'+config.attemptId));
-        setQuestions(processedQuestions);
+        setQuestions(questions || []);
         setAnswers(answers || {});
         setReviewMarks(reviewMarks || {});
         setRetryMode(retryMode || false);
@@ -289,7 +192,7 @@ function ResultPage() {
     ]);
   };
 
-  const filteredQuestions = questions.filter((q, idx) => {
+  const filteredQuestions = useMemo(()=>questions.filter((q, idx) => {
     const status = getQuestionStatus(idx);
     
     // If filter is 'all', show all questions
@@ -297,7 +200,10 @@ function ResultPage() {
     
     // For other filters, only show questions that match the current filter
     return status === currentFilter;
-  });
+  }),[questions,answers,currentFilter]);
+  const questionIndexes=useMemo(()=>new Map(questions.map((q,i)=>[q,i])),[questions]);
+  const imageSection=filteredQuestions[currentQuestionIndex]?.section;
+  const injectImageSources=useCallback(html=>injectQuizImages(html,imageMap,imageSection),[imageMap,imageSection]);
 
   const goToNextQuestion = useCallback(() => {
     if (currentQuestionIndex < filteredQuestions.length - 1) {
@@ -337,7 +243,7 @@ function ResultPage() {
     setCurrentQuestionIndex(0);
   }, [currentFilter]);
 
-  const stats = calculateStats();
+  const stats = useMemo(calculateStats,[questions,answers]);
 
   const PerformanceChart = () => {
     const radius = 60;
@@ -537,7 +443,7 @@ function ResultPage() {
               <div className="current-question-wrapper">
                 {(() => {
                   const currentQuestion = filteredQuestions[currentQuestionIndex];
-                  const actualIndex = questions.findIndex(question => question === currentQuestion);
+                  const actualIndex = questionIndexes.get(currentQuestion) ?? -1;
                   
                   if (actualIndex === -1) {
                     return (
@@ -552,6 +458,7 @@ function ResultPage() {
                     <QuestionCard
                       key={`${actualIndex}-${currentFilter}`}
                       question={currentQuestion}
+                      injectImageSources={injectImageSources}
                       bookmarkControl={<StudentBookmark questionId={currentQuestion.questionId} iconOnly />}
                       index={actualIndex}
                       userAnswer={answers[actualIndex]}

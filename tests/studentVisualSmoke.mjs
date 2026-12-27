@@ -126,12 +126,15 @@ try{
   const diagram=page.locator('img[src^="data:image/png;base64,"]').first();
   await diagram.waitFor({state:"visible"});
   assert.equal(await diagram.getAttribute("src"),imageData);
+  assert.equal(await diagram.getAttribute("loading"),"lazy");assert.equal(await diagram.getAttribute("decoding"),"async");
   const correctIndex=firstProgress.optionOrders[0].indexOf(question.answer);
   assert.ok(correctIndex>=0,"Shuffled options must preserve the canonical answer");
   await page.getByLabel("Option "+String.fromCharCode(65+correctIndex),{exact:true}).click();
   await page.locator("button.submit").click();
   await page.locator(".submit-modal-btn.confirm-btn").click();
   await page.waitForURL("**/result");
+  await page.locator('.current-question-wrapper img[src^="data:image/png;base64,"]').first().waitFor({state:"visible"});
+  assert.equal(await page.locator('.current-question-wrapper img[src^="data:image/png;base64,"]').first().getAttribute("src"),imageData);
   assert.ok(completedPractice,"Account quiz completion must reach the mock cloud API");
   assert.deepEqual(completedPractice.answers,[correctIndex]);
   assert.equal(completedPractice.optionOrders[0][completedPractice.answers[0]],question.answer);
@@ -235,4 +238,64 @@ try{
   assert.deepEqual(stateErrors,[]);
   console.log("Passed 320px guest loading, error, retry, empty search, reduced motion and keyboard navigation");
  }finally{releaseBank();await stateContext.close();}
+ // Large guest quiz on actual IndexedDB/production bundle; no mocked student writes.
+ const large=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
+ await large.route("**/api/question-bank",route=>route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(bank)}));
+ const largePage=await large.newPage(),largeErrors=[];
+ largePage.on("pageerror",error=>largeErrors.push(error.message));
+ try{
+  await largePage.goto("https://127.0.0.1:4173/?mode=quick");
+  await largePage.locator(".vn-folder-button").first().waitFor();
+  const fixture=await largePage.evaluate(async()=>{
+   const canvas=document.createElement("canvas");canvas.width=256;canvas.height=256;
+   const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(256,256);
+   let seed=123456;
+   for(let i=0;i<pixels.data.length;i+=4){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;pixels.data[i]=seed>>>24;
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;pixels.data[i+1]=seed>>>24;
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;pixels.data[i+2]=seed>>>24;pixels.data[i+3]=255;
+   }
+   ctx.putImageData(pixels,0,0);
+   const jpeg=canvas.toDataURL("image/jpeg",1);
+   canvas.width=8;canvas.height=8;ctx.fillStyle="#00ff00";ctx.fillRect(0,0,8,8);const green=canvas.toDataURL("image/png");
+   ctx.fillStyle="#ff0000";ctx.fillRect(0,0,8,8);const red=canvas.toDataURL("image/png");
+   const quiz=Array.from({length:5000},(_,i)=>({questionId:"large-"+i,question:"Large question "+(i+1)+(i===0?" <img id='photo.jpg'> $2+2$":i===2499||i===2500?" <img id='same.png'>":""),section:i<2500?"A":"B",options:["A","B","C","D"],answer:1,level:0}));
+   const db=await new Promise((resolve,reject)=>{const request=indexedDB.open("quizDatabase",4);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+   await new Promise((resolve,reject)=>{const tx=db.transaction(["examData","userSettings"],"readwrite"),exam=tx.objectStore("examData"),settings=tx.objectStore("userSettings");for(const [id,data] of Object.entries({finalQuiz:quiz,fileImageMap:{"A.json":[{name:"photo.jpg",data:jpeg},{name:"same.png",data:red}],"B.json":[{name:"same.png",data:green}]},examState:{answers:{},review:{},current:0,fiftyFiftyUsed:{}},examMeta:{startedAt:Date.now()}}))exam.put({id,data});for(const [id,value] of Object.entries({practiceMode:true,enableDrawing:false,quizTime:60,darkMode:false,retryMode:false}))settings.put({id,value});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+   db.close();return {jpeg,red,green};
+  });
+  const start=Date.now();
+  await largePage.goto("https://127.0.0.1:4173/exam");
+  await largePage.locator(".q-text").filter({hasText:"Large question 1"}).waitFor();
+  const initialMs=Date.now()-start;
+  const photo=largePage.locator('.q-text img[alt="photo.jpg"]');
+  await photo.waitFor();
+  await largePage.waitForFunction(()=>document.querySelector('.q-text img[alt="photo.jpg"]')?.getAttribute("src")?.startsWith("data:image/webp;base64,"));
+  const optimized=await photo.getAttribute("src");
+  assert.ok(optimized.length<fixture.jpeg.length*.9);
+  assert.equal(await photo.getAttribute("loading"),"lazy");
+  const nav=largePage.getByRole("button",{name:"Open question navigator"});
+  await nav.click();
+  assert.equal(await largePage.locator(".nav-dot").count(),5000);
+  const jumpStart=Date.now();
+  await largePage.getByRole("button",{name:"Question 2500",exact:true}).click();
+  await largePage.locator(".q-text").filter({hasText:"Large question 2500"}).waitFor();
+  assert.equal(await largePage.locator('.q-text img[alt="same.png"]').getAttribute("src"),fixture.red);
+  await largePage.getByRole("button",{name:"Question 2501",exact:true}).click();
+  await largePage.locator(".q-text").filter({hasText:"Large question 2501"}).waitFor();
+  assert.equal(await largePage.locator('.q-text img[alt="same.png"]').getAttribute("src"),fixture.green);
+  await largePage.getByRole("button",{name:"Question 5000",exact:true}).click();
+  await largePage.locator(".q-text").filter({hasText:"Large question 5000"}).waitFor();
+  const threeJumpsMs=Date.now()-jumpStart;
+  // Force unsupported encoder in a fresh document, then revisit the original JPEG.
+  await largePage.addInitScript(()=>{const encode=HTMLCanvasElement.prototype.toDataURL;HTMLCanvasElement.prototype.toDataURL=function(type,...args){if(type==="image/webp")throw Error("WebP encoder unavailable");return encode.call(this,type,...args);};});
+  await largePage.reload();
+  await largePage.getByRole("button",{name:"Open question navigator"}).click();
+  await largePage.getByRole("button",{name:"Question 1",exact:true}).click();
+  await largePage.locator(".q-text").filter({hasText:"Large question 1"}).waitFor();
+  await largePage.waitForFunction(()=>document.querySelector('.q-text img[alt="photo.jpg"]')?.complete);
+  assert.equal(await largePage.locator('.q-text img[alt="photo.jpg"]').getAttribute("src"),fixture.jpeg);
+  assert.deepEqual(largeErrors,[]);
+  console.log("PHASE8_BROWSER_BENCHMARK "+JSON.stringify({questions:5000,initialMs,threeJumpsMs,originalJpegChars:fixture.jpeg.length,webpChars:optimized.length}));
+ }finally{await large.close();}
 }finally{await browser.close();}

@@ -44,6 +44,7 @@ function copy(node,parent,doc,state,depth=0){
   const src=safeQuestionImage(node.getAttribute("src"));
   const alt=node.getAttribute("alt")||node.getAttribute("id")||"Image";
   el.setAttribute("alt",alt.slice(0,500));
+  el.setAttribute("loading","lazy");el.setAttribute("decoding","async");
   if(src)el.setAttribute("src",src);
   else {
    const id=node.getAttribute("data-missing-image")||node.getAttribute("id");
