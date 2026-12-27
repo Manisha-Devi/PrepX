@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
+import {Writable} from "node:stream";
+import {pipeline} from "node:stream/promises";
 import {buildBackup} from "./backup.js";
 import {createQuestionBankService,normalizeFilename} from "./questionBank.js";
 import {decodeStudentData} from "./studentDatabase.js";
@@ -20,6 +22,15 @@ export async function validateQuestionBankDirectory(assetDirectory,resourceDirec
  }
  return files.length;
 }
+async function collectBounded(stream,budget){
+ const chunks=[];
+ await pipeline(stream,new Writable({write(chunk,_encoding,callback){
+  budget.remaining-=chunk.length;
+  if(budget.remaining<0)return callback(Error("Backup exceeds configured safety limit"));
+  chunks.push(Buffer.from(chunk));callback();
+ }}));
+ return Buffer.concat(chunks);
+}
 async function parseBankArchive(bytes){
  const zip=await JSZip.loadAsync(bytes);
  const entries=Object.values(zip.files);
@@ -36,11 +47,7 @@ export async function backupQuestionBank({dataDirectory,assetDirectory,resourceD
   await validateQuestionBankDirectory(assetDirectory,resourceDirectory);
   const zip=await buildBackup({dataDirectory,assetDirectory,resourceDirectory});
   // Bound compressed archive memory rather than collecting an unbounded ZIP.
-  const chunks=[];let size=0;
-  for await(const chunk of zip.generateNodeStream({streamFiles:true,compression:"DEFLATE",compressionOptions:{level:3}})){
-   size+=chunk.length;if(size>MAX_BACKUP_BYTES)throw Error("Question bank backup exceeds 128 MiB safety limit");chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
+  return collectBounded(zip.generateNodeStream({streamFiles:true,compression:"DEFLATE",compressionOptions:{level:3}}),{remaining:MAX_BACKUP_BYTES});
  });
  return saveEncryptedBackup({folder,kind:"question-bank",bytes,key,keep,verify:parseBankArchive});
 }
@@ -60,16 +67,12 @@ export async function restoreEncryptedBackup({source,destination,kind,key}){
    await atomicPrivateWrite(path.join(stage,"students.json"),Buffer.from(JSON.stringify(data,null,2)+"\n"));
    await atomicPrivateWrite(path.join(stage,".students-initialized"),Buffer.from("schema=1\n"));
   }else if(kind==="question-bank"){
-   let total=0;
+   const budget={remaining:512*1024*1024};
    for(const entry of await parseBankArchive(bytes)){
     const target=path.join(stage,entry.name);
     if(entry.dir){await fs.mkdir(target,{recursive:true,mode:0o700});continue;}
     await fs.mkdir(path.dirname(target),{recursive:true,mode:0o700});
-    const chunks=[];
-    for await(const chunk of entry.nodeStream("nodebuffer")){
-     total+=chunk.length;if(total>512*1024*1024)throw Error("Expanded backup exceeds 512 MiB safety limit");chunks.push(chunk);
-    }
-    await atomicPrivateWrite(target,Buffer.concat(chunks));
+    await atomicPrivateWrite(target,await collectBounded(entry.nodeStream("nodebuffer"),budget));
    }
    await validateQuestionBankDirectory(path.join(stage,"data","json"),path.join(stage,"data","resources"));
   }else throw Error("Unknown backup kind");

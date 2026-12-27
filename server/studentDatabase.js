@@ -90,10 +90,12 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
    try{await db.write();}catch(error){db.data=previous;throw error;}
    return output;
   }),
-  backup:()=>serial(async()=>{
+  backup:({folder=backupDirectory}={})=>serial(async()=>{
    backupKey(key);
    await assertUnchanged();
-   return saveEncryptedBackup({folder:backupDirectory,kind:"students",bytes:await readRegular(filename),key,keep,verify:decodeStudentData});
+   const bytes=await readRegular(filename);
+   if(sha256(bytes)!==expected)throw Error("Student database changed or is corrupt; stop and inspect storage");
+   return saveEncryptedBackup({folder,kind:"students",bytes,key,keep,verify:decodeStudentData});
   })
  };
 }

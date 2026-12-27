@@ -8,6 +8,7 @@ import {encryptBackup,decryptBackup,scheduleBackups} from "../server/protectedBa
 import {backupQuestionBank,restoreEncryptedBackup} from "../server/dataProtection.js";
 import {createQuestionBankService} from "../server/questionBank.js";
 import JSZip from "jszip";
+import {fileURLToPath} from "node:url";
 const key="ab".repeat(32),wrong="cd".repeat(32);
 const question={question:"Sample <b>question</b>",options:["A","B"],answer:0,level:0};
 async function temp(fn){const root=await fs.mkdtemp(path.join(os.tmpdir(),"vn-protection-"));try{await fn(root);}finally{await fs.rm(root,{recursive:true,force:true});}}
@@ -91,3 +92,16 @@ test("automatic scheduler starts immediately, avoids overlapping runs and report
  try{assert.equal(calls,1);assert.equal(await schedule.run(),false);release();assert.equal(await schedule.first,true);assert.equal(await schedule.run(),false);assert.equal(errors,1);}
  finally{schedule.stop();}
 });
+
+test("existing bundled question bank survives encrypted backup and restore",()=>temp(async root=>{
+ const dataDirectory=fileURLToPath(new URL("../server/data/",import.meta.url)),assetDirectory=path.join(dataDirectory,"json"),resourceDirectory=path.join(dataDirectory,"resources");
+ const bank=createQuestionBankService({assetDirectory,resourceDirectory});
+ const before=await bank.listFiles();
+ assert.ok(before.length>0);
+ const archive=await backupQuestionBank({dataDirectory,assetDirectory,resourceDirectory,withSnapshot:bank.withSnapshot,folder:path.join(root,"vault"),key,keep:2});
+ const destination=path.join(root,"restored");
+ await restoreEncryptedBackup({source:archive,destination,kind:"question-bank",key});
+ const after=await createQuestionBankService({assetDirectory:path.join(destination,"data","json"),resourceDirectory:path.join(destination,"data","resources")}).listFiles();
+ const stable=files=>files.map(({updatedAt,...entry})=>entry);
+ assert.deepEqual(stable(after),stable(before));
+}));

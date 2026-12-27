@@ -44,7 +44,7 @@ if(key){
    : path.join(privateDir,"backups");
   if(!path.isAbsolute(process.env.BACKUP_DIR||folder))throw Error("Absolute BACKUP_DIR required");
   await privateFolder(folder);
-  if(studentDb&&process.env.STUDENT_AUTO_BACKUP!=="false")scheduleBackups(()=>studentDb.backup(),{onError:()=>console.error("Encrypted student backup failed")});
+  if(studentDb&&process.env.STUDENT_AUTO_BACKUP!=="false")scheduleBackups(()=>studentDb.backup({folder}),{onError:()=>console.error("Encrypted student backup failed")});
   if(process.env.QUESTION_AUTO_BACKUP!=="false")scheduleBackups(()=>backupQuestionBank({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot,folder,key,keep}),{onError:()=>console.error("Encrypted question-bank backup failed")});
  }catch{console.error("Encrypted automatic backups not started; check backup configuration");}
 }else if(studentDb||process.env.BACKUP_DIR)console.warn("Encrypted automatic backups disabled: configure BACKUP_ENCRYPTION_KEY");
