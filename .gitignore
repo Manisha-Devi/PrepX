@@ -22,3 +22,7 @@ node_modules/
 
 # Lowdb question bank (created at runtime)
 /data/question-bank.json
+
+phase10-backend/
+dist-e2e/
+advanced-test-results/

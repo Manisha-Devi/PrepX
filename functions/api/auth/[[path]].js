@@ -26,7 +26,7 @@ export async function onRequest({request,env}){
  }
  try{
   const signal=AbortSignal.timeout(12000);
-  const response=await fetch(upstream,{method:request.method,headers:h,body:request.method==="POST"?request.body:undefined,redirect:"manual",cache:"no-store",signal});
+  const response=await fetch(upstream,{method:request.method,headers:h,...(request.method==="POST"?{body:request.body,duplex:"half"}:{}),redirect:"manual",cache:"no-store",signal});
   if(response.status>=300&&response.status<400)return fail(502,"Unexpected auth redirect.");
   const out=new Headers(baseHeaders);
   for(const name of ["Content-Type","Retry-After","WWW-Authenticate","Set-Cookie"])if(response.headers.has(name))out.set(name,response.headers.get(name));
