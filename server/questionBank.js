@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
-import {atomicPrivateWrite} from "./protectedBackup.js";
+import {atomicPrivateWrite,readRegular} from "./protectedBackup.js";
 
 const supportedImageTypes = {
   ".gif": "image/gif",
@@ -210,7 +210,28 @@ export function assignQuestionIds(questions, bankKey, previous = []) {
   });
 }
 
-export function createQuestionBankService({ assetDirectory, resourceDirectory = assetDirectory }) {
+export function createQuestionBankService({ assetDirectory, resourceDirectory = assetDirectory, cacheBytes=16*1024*1024, cacheQuestions=25000, cacheFiles=128 }){
+  if(![cacheBytes,cacheQuestions,cacheFiles].every(n=>Number.isSafeInteger(n)&&n>=0))throw Error("Invalid question cache limits");
+  const cache=new Map();
+  let cachedBytes=0,cachedQuestions=0;
+  const stats={hits:0,misses:0,parses:0,evictions:0};
+  const signature=s=>[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(":");
+  function evict(filename){
+    const item=cache.get(filename);
+    if(item){cachedBytes-=item.bytes;cachedQuestions-=item.bank.questions.length;cache.delete(filename);}
+  }
+  function clearRemoved(entries){
+    const current=new Set(entries.filter(e=>e.isFile()&&e.name.endsWith(".json")).map(e=>e.name.slice(0,-5)));
+    for(const filename of cache.keys())if(!current.has(filename))evict(filename);
+  }
+  function remember(filename,entry){
+    evict(filename);
+    if(!cacheFiles||entry.bytes>cacheBytes||entry.bank.questions.length>cacheQuestions)return;
+    while(cache.size&&(cache.size>=cacheFiles||cachedBytes+entry.bytes>cacheBytes||cachedQuestions+entry.bank.questions.length>cacheQuestions)){
+      evict(cache.keys().next().value);stats.evictions++;
+    }
+    cache.set(filename,entry);cachedBytes+=entry.bytes;cachedQuestions+=entry.bank.questions.length;
+  }
   let writeQueue = Promise.resolve();
   const counterPath = path.join(assetDirectory, ".serial-counter");
   const defaultExams = ["JKSSB JA", "JKSSB Constable", "JKSSB FAA"];
@@ -225,8 +246,8 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     let serial = counters[prefix] || 0;
     for (const entry of await fs.readdir(assetDirectory, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
-      const data = JSON.parse(await fs.readFile(path.join(assetDirectory, entry.name), "utf8"));
-      const id = data?.metadata?.id;
+      const bank=await readFile(normalizeFilename(entry.name));
+      const id=bank.metadata?.id;
       if (typeof id === "string" && validId.test(id) && id.startsWith(prefix)) serial = Math.max(serial, Number(id.split("/").pop()));
     }
     counters[prefix] = ++serial;
@@ -236,15 +257,30 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
 
   const readFile = async (filename) => {
     const location = path.join(assetDirectory, filename + ".json");
-    const stat = await fs.lstat(location);
-    if (!stat.isFile()) throw badRequest("Not a regular JSON file.");
-    const data = JSON.parse(await fs.readFile(location, "utf8"));
+    const stat=await fs.lstat(location,{bigint:true}).catch(error=>{evict(filename);throw error;});
+    if(!stat.isFile()||stat.nlink!==1n){evict(filename);throw badRequest("Not a regular JSON file.");}
+    const version=signature(stat),cached=cache.get(filename);
+    if(cached?.version===version){stats.hits++;cache.delete(filename);cache.set(filename,cached);return cached.bank;}
+    evict(filename);stats.misses++;
+    const bytes=await readRegular(location);
+    // Do not cache a partial/replaced file if an external writer changed it mid-read.
+    const after=await fs.lstat(location,{bigint:true});
+    if(signature(after)!==version||!after.isFile()||after.nlink!==1n)throw badRequest("Question file changed during read. Retry.");
+    const data=JSON.parse(bytes.toString("utf8"));stats.parses++;
     const questions = Array.isArray(data) ? data : data.questions;
     const metadata = Array.isArray(data) ? null : data.metadata;
     if (metadata && (!validId.test(metadata.id) || metadata.resources !== metadata.id.replaceAll("/", ""))) throw badRequest("Invalid bank ID or resource folder.");
     const errors = validateQuestions(questions);
     if (errors.length) throw badRequest(errors.slice(0, 8).join("; "));
-    return { filename, questions: assignQuestionIds(questions, metadata?.id || filename, questions), metadata, updatedAt: stat.mtime.toISOString() };
+    const assigned=assignQuestionIds(questions,metadata?.id||filename,questions);
+    const byId=new Map(),byLevel=[[],[],[]];
+    for(const question of assigned){
+      byId.set(question.questionId,byId.has(question.questionId)?null:question);
+      byLevel[question.level].push(question);
+    }
+    const bank={filename,questions:assigned,metadata,updatedAt:stat.mtime.toISOString(),byId,byLevel,levelCounts:{0:byLevel[0].length,1:byLevel[1].length,2:byLevel[2].length}};
+    remember(filename,{version,bytes:bytes.length,bank});
+    return bank;
   };
 
   const persistFiles = (files) => {
@@ -272,6 +308,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
           catch (error) { if (error.code !== "ENOENT") throw error; }
         }
         await atomicWrite(target, { metadata, questions: assignQuestionIds(file.questions, id, previous?.questions || []) });
+        evict(file.filename);
       }
     });
     writeQueue = write.catch(() => {});
@@ -280,22 +317,16 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
 
   const listFiles = async () => {
     const entries = await fs.readdir(assetDirectory, { withFileTypes: true });
-    const banks = [];
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      try { banks.push(await readFile(normalizeFilename(entry.name))); }
-      catch (error) { console.warn('Skipping invalid question file:', entry.name, error.message); }
+    clearRemoved(entries);
+    const files=[];
+    for(const entry of entries){
+      if(!entry.isFile()||!entry.name.endsWith(".json"))continue;
+      let file;
+      try{file=await readFile(normalizeFilename(entry.name));}
+      catch(error){console.warn("Skipping invalid question file:",entry.name,error.message);continue;}
+      files.push({filename:file.filename,questionCount:file.questions.length,levelCounts:{...file.levelCounts},
+        metadata:structuredClone(file.metadata),imageCount:await getImageCount(resourceDirectory,file.metadata?.resources||file.filename),updatedAt:file.updatedAt});
     }
-    const files = await Promise.all(
-      banks.map(async (file) => ({
-        filename: file.filename,
-        questionCount: file.questions.length,
-        levelCounts: getLevelCounts(file.questions),
-        metadata: file.metadata,
-        imageCount: await getImageCount(resourceDirectory, file.metadata?.resources || file.filename),
-        updatedAt: file.updatedAt,
-      })),
-    );
 
     return files.sort((a, b) =>
       a.filename.localeCompare(b.filename, undefined, { sensitivity: "base" }),
@@ -443,7 +474,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
         sectionQuestions = bankFile.questions.slice(startIndex - 1, endIndex);
       } else if (selection.mode === "difficulty") {
         const counts = selection.counts || {};
-        const levelCounts = getLevelCounts(bankFile.questions);
+        const levelCounts = bankFile.levelCounts;
 
         for (const level of [0, 1, 2]) {
           const count = counts[level] ?? counts[String(level)] ?? 0;
@@ -457,10 +488,14 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
             );
           }
 
-          const candidates = shuffle(
-            bankFile.questions.filter((question) => question.level === level),
-          );
-          sectionQuestions.push(...candidates.slice(0, count));
+          if(count===0)continue;
+          // Partial Fisher–Yates sampling keeps the same uniform no-replacement distribution.
+          const candidates=bankFile.byLevel[level].slice();
+          for(let i=0;i<count;i++){
+            const j=i+Math.floor(Math.random()*(candidates.length-i));
+            [candidates[i],candidates[j]]=[candidates[j],candidates[i]];
+            sectionQuestions.push(candidates[i]);
+          }
         }
 
         sectionQuestions = shuffle(sectionQuestions);
@@ -468,10 +503,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
         throw badRequest(`The selection mode for "${filename}" is invalid.`);
       }
 
-      const sectionQuestionsWithName = sectionQuestions.map((question) => ({
-        ...question,
-        section: filename,
-      }));
+      const sectionQuestionsWithName=sectionQuestions.map(question=>({...structuredClone(question),section:filename}));
       selectedQuestions.push(...sectionQuestionsWithName);
 
       const images = await getImagesForQuestions(
@@ -501,17 +533,20 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
 
   const lookupQuestions = (ids,includeImages=false) => withSnapshot(async()=>{
     const wanted=new Set(ids), found=new Map(), ambiguous=new Set(), fileImageMap={};
-    for(const entry of await fs.readdir(assetDirectory,{withFileTypes:true})){
+    const entries=await fs.readdir(assetDirectory,{withFileTypes:true});clearRemoved(entries);
+    for(const entry of entries){
       if(!entry.isFile()||!entry.name.endsWith(".json"))continue;
       let bank;
       try{bank=await readFile(normalizeFilename(entry.name));}catch{continue;}
       const filename=normalizeFilename(entry.name);
-      if(includeImages){const images=await getImagesForQuestions(resourceDirectory,bank.metadata?.resources||filename,bank.questions.filter(q=>wanted.has(q.questionId)));if(images.length)fileImageMap[filename+'.json']=images;}
-      for(const q of bank.questions){
-        if(!wanted.has(q.questionId))continue;
-        if(found.has(q.questionId))ambiguous.add(q.questionId);
-        found.set(q.questionId,{...q,section:filename});
+      const matched=[];
+      for(const id of (wanted.size<=bank.byId.size?wanted:bank.byId.keys())){
+        if(!wanted.has(id)||!bank.byId.has(id))continue;
+        const q=bank.byId.get(id);
+        if(!q||found.has(id))ambiguous.add(id);
+        if(q){found.set(id,{...structuredClone(q),section:filename});matched.push(q);}
       }
+      if(includeImages){const images=await getImagesForQuestions(resourceDirectory,bank.metadata?.resources||filename,matched);if(images.length)fileImageMap[filename+'.json']=images;}
     }
     const questions=ids.map(id=>ambiguous.has(id)?null:found.get(id)||null);
     return includeImages?{questions,fileImageMap}:questions;
@@ -522,7 +557,8 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     withSnapshot,
     importBundledFiles,
     importUploadedFiles,
-    listFiles,
-    selectQuestions,
+    listFiles:()=>withSnapshot(listFiles),
+    selectQuestions:selections=>withSnapshot(()=>selectQuestions(selections)),
+    cacheStats:()=>({...stats,files:cache.size,sourceBytes:cachedBytes,questions:cachedQuestions}),
   };
 }

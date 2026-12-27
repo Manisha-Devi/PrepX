@@ -53,7 +53,7 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
  const filename=path.join(directory,"students.json"),marker=path.join(directory,".students-initialized");
  const existing=await safeEntry(filename),initialized=await safeEntry(marker);
  if(!existing&&(initialized||await safeEntry(path.join(directory,"backups"),true)))throw Error("Student database missing; restore to a new directory before restarting");
- let expected=null;
+ let expected=null,committedData=null;
  const adapter={
   async read(){
    if(!existing)return null;
@@ -62,10 +62,11 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
   async write(data){
    validateStudentData(data);
    const bytes=Buffer.from(JSON.stringify(data,null,2)+"\n");
-   decodeStudentData(bytes);
    if(bytes.length>128*1024*1024)throw Error("Student database exceeds 128 MiB safety limit");
+   // The validated JSON round-trip is already an isolated copy of the draft.
+   const detached=decodeStudentData(bytes);
    await assertUnchanged();
-   await atomicPrivateWrite(filename,bytes);expected=sha256(bytes);
+   await atomicPrivateWrite(filename,bytes);expected=sha256(bytes);committedData=detached;
   }
  };
  async function assertUnchanged(){
@@ -77,17 +78,52 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
  await db.read();
  validateStudentData(db.data);
  if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=1\n"));
- if(!existing)await db.write();
+ if(!existing){await db.write();db.data=committedData;committedData=null;}
  else await fs.chmod(filename,0o600);
  let queue=Promise.resolve();
  const serial=operation=>{const pending=queue.then(operation);queue=pending.catch(()=>{});return pending;};
+ const own=(obj,key)=>obj&&Object.hasOwn(obj,key)?obj[key]:undefined;
+ let indexSource=null,emailIndex=new Map(),sessionIndex=new Map();
+ function indexes(){
+  if(indexSource!==db.data){
+   const emails=new Map(),sessions=new Map();
+   for(const u of Object.values(db.data.users))if(u&&typeof u.email==="string"&&!emails.has(u.email))emails.set(u.email,u);
+   for(const [key,s] of Object.entries(db.data.sessions)){
+    if(!s||typeof s.userId!=="string")continue;
+    if(!sessions.has(s.userId))sessions.set(s.userId,[]);
+    sessions.get(s.userId).push([key,s]);
+   }
+   emailIndex=emails;sessionIndex=sessions;indexSource=db.data;
+  }
+ }
+ const userCollections=new Set(["settings","quizHistory","questionProgress","bookmarks","wrongQuestions","revision","activeExams","dailyActivity","sync"]);
  return {
   read:()=>serial(()=>structuredClone(db.data)),
+  findUserByEmail:email=>serial(()=>{indexes();return structuredClone(emailIndex.get(email));}),
+  readSession:key=>serial(()=>{
+   const session=own(db.data.sessions,key),user=session?own(db.data.users,session.userId):undefined;
+   return structuredClone({session,user});
+  }),
+  readUser:(id,collections)=>serial(()=>{
+   const result={};
+   for(const name of collections){
+    if(!userCollections.has(name))throw Error("Invalid user collection");
+    const value=own(db.data[name],id);
+    result[name]=value===undefined?{}:{[id]:value};
+   }
+   return structuredClone(result);
+  }),
+  readDevices:id=>serial(()=>{indexes();return structuredClone(Object.fromEntries(sessionIndex.get(id)||[]));}),
   transact:operation=>serial(async()=>{
    const previous=db.data,draft=structuredClone(previous);
    const result=await operation(draft),output=structuredClone(result);
-   validateStudentData(draft);db.data=structuredClone(draft);
-   try{await db.write();}catch(error){db.data=previous;throw error;}
+   validateStudentData(draft);db.data=draft;
+   try{
+    await db.write();
+    db.data=committedData;committedData=null;
+    // Indexes are derived from committed state only; release old references immediately.
+    indexSource=null;emailIndex.clear();sessionIndex.clear();
+   }catch(error){db.data=previous;committedData=null;throw error;}
    return output;
   }),
   backup:({folder=backupDirectory}={})=>serial(async()=>{
