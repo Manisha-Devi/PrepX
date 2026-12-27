@@ -27,6 +27,7 @@ try{
     if(!["/api/auth/login"].includes(path)){assert.equal(h["x-vn-session"],sessionId);assert.ok((h.cookie||"").includes("__Secure-vn_session="+cookieValue));}
    }
    if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+   if(path.startsWith("/api/auth/practice-status/"))return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({progress:savedPractice,record:completedPractice})});
    if(path==="/api/auth/practice-progress"){
     const body=route.request().postDataJSON();progressRequests.push(body);
     savedPractice={...body,mode:"practice",version:body.version+1,updatedAt:Date.now()};

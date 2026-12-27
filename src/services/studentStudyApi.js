@@ -77,31 +77,34 @@ export async function studyRequest(path,body,expectedToken=studentToken()){
  if(studentToken()!==expectedToken) throw new Error("Student session changed");
  return data;
 }
-// Recover completed submissions retained on this device for the current session.
+// Shared recovery runner for current session, never replay another user's queue.
 let recoveryLoad=null;
-function recoverPending(owner){
+export function recoverPending(owner=studentToken()){
  if(recoveryLoad?.owner===owner)return recoveryLoad.promise;
  const promise=(async()=>{
-  let pending=0,recoveryError="";
-  if(owner){
+  let pending=0,recoveryError="",synchronized=0;
+  if(owner&&globalThis.navigator?.onLine!==false){
    try{
     const fingerprint=await sessionFingerprint(owner);
     const {openDb}=await import("../utils/indexedDB");
-    const db=await openDb();
-    let keys;
+    const db=await openDb();let keys;
     try{keys=await new Promise((resolve,reject)=>{
      const req=db.transaction("examData","readonly").objectStore("examData").getAllKeys();
      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
     });}finally{db.close();}
-    const prefix="studentSubmission:"+fingerprint+":";
-    for(const key of keys.filter(k=>typeof k==="string"&&k.startsWith(prefix))){
-     if(studentToken()!==owner)throw new Error("Student session changed");
-     try{await retryPracticeSubmission(key.slice(prefix.length),owner);}
-     catch(e){pending++;recoveryError=e.message;}
+    const prefix="studentSubmission:"+fingerprint+":",progressPrefix="studentPending:"+fingerprint+":";
+    const submissions=keys.filter(k=>typeof k==="string"&&k.startsWith(prefix)).map(k=>k.slice(prefix.length));
+    const progress=keys.filter(k=>typeof k==="string"&&k.startsWith(progressPrefix)).map(k=>k.slice(progressPrefix.length)).filter(id=>!submissions.includes(id));
+    for(const [ids,submit] of [[submissions,true],[progress,false]]){
+     for(const id of ids){
+      if(studentToken()!==owner)throw new Error("Student session changed");
+      try{if(submit)await retryPracticeSubmission(id,owner);else await flushPendingPractice(id,owner);synchronized++;}
+      catch(e){pending++;recoveryError=e.message;}
+     }
     }
    }catch(e){recoveryError=e.message;}
   }
-  return {pendingSubmissions:pending,submissionRecoveryError:recoveryError};
+  return {pendingSubmissions:pending,submissionRecoveryError:recoveryError,synchronized};
  })();
  recoveryLoad={owner,promise};
  promise.finally(()=>{if(recoveryLoad?.promise===promise)recoveryLoad=null;}).catch(()=>{});
@@ -155,74 +158,150 @@ export async function loadSavedQuestions(path,owner=studentToken(),isActive=()=>
 export const saveBookmark=(questionId,saved)=>studyRequest("bookmarks",{questionId,saved});
 export const discardPractice=attemptId=>studyRequest("discard-practice",{attemptId});
 const snapshotFields=["attemptId","questionIds","answers","optionOrders","currentIndex","reviewFlags","fiftyFiftyFlags","hiddenOptions"];
+const equal=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 export function samePracticeSnapshot(remote,local){
- return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>JSON.stringify(remote[k]??null)===JSON.stringify(local[k]??null))&&(!local.quizSettings||JSON.stringify(remote.quizSettings)===JSON.stringify(local.quizSettings));
+ return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>equal(remote[k],local[k]))&&(!local.quizSettings||equal(remote.quizSettings,local.quizSettings));
+}
+function sameCompleted(record,snapshot){
+ return record?.mode==="practice"&&["attemptId","questionIds","answers","optionOrders"].every(k=>equal(record[k],snapshot[k]))&&(!snapshot.quizSettings||equal(record.quizSettings,snapshot.quizSettings));
+}
+const locks=new Map();
+async function attemptLock(attemptId,owner,task){
+ const fingerprint=await sessionFingerprint(owner);
+ if(!fingerprint||studentToken()!==owner)throw new Error("Student session changed");
+ const name="vn-sync:"+fingerprint+":"+attemptId;
+ const run=async()=>{if(studentToken()!==owner)throw new Error("Student session changed");return task(fingerprint);};
+ if(globalThis.navigator?.locks?.request)return navigator.locks.request(name,run);
+ const previous=locks.get(name)||Promise.resolve(),job=previous.catch(()=>{}).then(run);
+ locks.set(name,job);
+ try{return await job;}finally{if(locks.get(name)===job)locks.delete(name);}
+}
+const pendingKey=(fingerprint,id)=>"studentPending:"+fingerprint+":"+id;
+const submissionKey=(fingerprint,id)=>"studentSubmission:"+fingerprint+":"+id;
+const readRecord=k=>dataManager.readRecoveryRecord?dataManager.readRecoveryRecord(k):dataManager.getExamData(k);
+async function persist(k,value){if(!await dataManager.setExamData(k,value))throw new Error("Could not persist pending progress");}
+async function remove(k){if(!await dataManager.deleteExamData(k))throw new Error("Could not remove acknowledged local record");}
+function conflict(message="Progress conflict — local progress retained"){
+ const e=new Error(message);e.status=409;return e;
+}
+const offline=()=>globalThis.navigator?.onLine===false;
+const payloadFields=[...snapshotFields,"quizSettings","retakeOf","version","mutationId"];
+const payloadOf=s=>Object.fromEntries(payloadFields.filter(k=>s[k]!==undefined).map(k=>[k,s[k]]));
+async function statusOf(id,owner){
+ try{return await studyRequest("practice-status/"+encodeURIComponent(id),undefined,owner);}
+ catch(error){
+  if(error.status!==404)throw error;
+  const d=await studyRequest("study",undefined,owner);
+  return {progress:d.activeExams.find(p=>p.attemptId===id),record:d.history.find(p=>p.attemptId===id)};
+ }
+}
+async function sendProgress(operation,owner){
+ if(offline())throw new Error("Offline — local progress retained");
+ try{
+  const result=await studyRequest("practice-progress",payloadOf(operation),owner);
+  if(result?.progress?.version!==operation.version+1||!samePracticeSnapshot(result.progress,operation))throw conflict("Invalid progress acknowledgement — local progress retained");
+  return result.progress;
+ }catch(error){
+  if(error.status!==409)throw error;
+  const {progress}=await statusOf(operation.attemptId,owner);
+  if(progress?.version===operation.version+1&&samePracticeSnapshot(progress,operation)&&(!progress.lastMutationId||progress.lastMutationId===operation.mutationId))return progress;
+  throw conflict();
+ }
+}
+async function acknowledge(key,fingerprint,id,version){
+ if(dataManager.acknowledgePractice){
+  if(!await dataManager.acknowledgePractice(key,fingerprint,id,version))throw new Error("Could not persist progress acknowledgement");
+ }else await remove(key);
+}
+async function flushJournal(id,owner,fingerprint){
+ const key=pendingKey(fingerprint,id);
+ let journal=await readRecord(key);
+ if(!journal)return null;
+ if(offline())throw new Error("Offline — local progress retained");
+ for(let step=0;step<2;step++){
+  const operation=journal.inFlight||{...payloadOf(journal),mutationId:crypto.randomUUID()};
+  if(!journal.inFlight){journal={...journal,inFlight:operation};await persist(key,journal);}
+  const progress=await sendProgress(operation,owner);
+  if(samePracticeSnapshot(progress,journal)){
+   await acknowledge(key,fingerprint,id,progress.version);
+   return progress;
+  }
+  journal={...journal,version:progress.version,inFlight:null};
+  await persist(key,journal);
+ }
+ throw new Error("Progress remains pending");
+}
+export function flushPendingPractice(id,owner=studentToken()){
+ return attemptLock(id,owner,fingerprint=>flushJournal(id,owner,fingerprint));
+}
+async function stageSnapshot(id,snapshot,version,fingerprint){
+ const key=pendingKey(fingerprint,id),previous=await readRecord(key);
+ if(previous&&(!equal(previous.questionIds,snapshot.questionIds)||!equal(previous.optionOrders,snapshot.optionOrders)))throw conflict("Local quiz identity changed — recovery blocked");
+ await persist(key,{...snapshot,version:previous?.version??version,updatedAt:Date.now(),inFlight:previous?.inFlight??null});
 }
 export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf){
  const owner=studentToken();
- let version=initialVersion,queue=Promise.resolve(),conflicted=false;
+ let version=initialVersion,queue=Promise.resolve();
  return {save(answers,currentIndex,reviewFlags,fiftyFiftyFlags,hiddenOptions){
   const snapshot={attemptId,...(retakeOf?{retakeOf}:{}),...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
-  const job=queue.then(async()=>{
-   const fingerprint=await sessionFingerprint(owner);
-   const pendingKey='studentPending:'+fingerprint+':'+attemptId;
-   if(!await dataManager.setExamData(pendingKey,{...snapshot,version,updatedAt:Date.now()}))throw new Error('Could not persist pending progress');
-   if(conflicted)throw new Error("Reload saved progress before syncing");
-   try{
-    const result=await studyRequest("practice-progress",{...snapshot,version},owner);
-    version=result.progress.version;await dataManager.deleteExamData(pendingKey);return result.progress;
-   }catch(error){
-    if(error.status===409){
-      // A lost HTTP acknowledgement can leave the server exactly one version ahead.
-      // Accept only an exact matching snapshot; never overwrite another device's work.
-      const study=await studyRequest("study",undefined,owner);
-      const remote=study.activeExams.find(p=>p.attemptId===attemptId);
-      if(remote?.version===version+1&&samePracticeSnapshot(remote,snapshot)){
-        version=remote.version;await dataManager.deleteExamData(pendingKey);return remote;
-      }
-      conflicted=true;
-    }
-    throw error;
-   }
-  });
+  const job=queue.catch(()=>{}).then(()=>attemptLock(attemptId,owner,async fingerprint=>{
+   if(await readRecord(submissionKey(fingerprint,attemptId)))throw conflict("Submission already queued — local result retained");
+   await stageSnapshot(attemptId,snapshot,version,fingerprint);
+   const result=await flushJournal(attemptId,owner,fingerprint);
+   version=result.version;return result;
+  }));
   queue=job.catch(()=>{});return job;
  }};
 }
-
 export async function sessionFingerprint(value=studentToken()){if(!value)return null;if(isMarker(value))return value.slice(markerPrefix.length);return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,"0")).join("");}
-
-export async function readPendingPractice(attemptId){const fingerprint=await sessionFingerprint();if(!fingerprint)return null;return dataManager.getExamData('studentPending:'+fingerprint+':'+attemptId);}
-
-export async function queuePracticeSubmission(attemptId,snapshot,owner=studentToken()){
- const fingerprint=await sessionFingerprint(owner);
- if(!fingerprint||studentToken()!==owner)throw new Error("Student session changed");
- if(!await dataManager.setExamData("studentSubmission:"+fingerprint+":"+attemptId,{...snapshot,attemptId}))throw new Error("Could not persist submission");
+export async function readPendingPractice(attemptId){const fingerprint=await sessionFingerprint();if(!fingerprint)return null;return readRecord(pendingKey(fingerprint,attemptId));}
+export async function queuePracticeSubmission(attemptId,snapshot,owner=studentToken(),localResult=null){
+ return attemptLock(attemptId,owner,async fingerprint=>{
+  const key=submissionKey(fingerprint,attemptId),existing=await readRecord(key);
+  const desired={...snapshot,attemptId};
+  if(existing&&!samePracticeSnapshot(existing,desired))throw conflict("A different submission is already queued — local result retained");
+  if(existing)return;
+  const meta=await dataManager.getExamData("examMeta");
+  const version=meta?.studentAttemptId===attemptId&&meta.studentSession===fingerprint?Math.max(snapshot.version,meta.studentVersion||0):snapshot.version;
+  if(localResult&&dataManager.queueLocalSubmission){
+   if(!await dataManager.queueLocalSubmission(key,{...desired,version},fingerprint,attemptId,localResult))throw new Error("Could not persist local submission");
+  }else await persist(key,{...desired,version});
+ });
 }
 export async function retryPracticeSubmission(attemptId,owner=studentToken()){
- const fingerprint=await sessionFingerprint(owner);
- if(!fingerprint||studentToken()!==owner)throw new Error("Student session changed");
- const key="studentSubmission:"+fingerprint+":"+attemptId;
- const snapshot=await dataManager.getExamData(key);
- if(!snapshot)return null;
- const study=await studyRequest("study",undefined,owner);
- const existing=study.history.find(r=>r.attemptId===attemptId);
- if(existing){await dataManager.deleteExamData(key);await dataManager.deleteExamData("studentPending:"+fingerprint+":"+attemptId);return existing;}
- const remote=study.activeExams.find(r=>r.attemptId===attemptId);
- const pending=await dataManager.getExamData("studentPending:"+fingerprint+":"+attemptId);
- const version=pending?.version??snapshot.version;
- const same=samePracticeSnapshot(remote,snapshot);
- let progress=remote;
- if(!same){
-   if((remote?.version??0)!==version)throw new Error("Submission conflict — local result retained");
-   const result=await studyRequest("practice-progress",{...snapshot,version},owner);
-   progress=result.progress;
- }
- const result=await studyRequest("complete-practice",{attemptId,version:progress.version},owner);
- await dataManager.deleteExamData(key);
- await dataManager.deleteExamData("studentPending:"+fingerprint+":"+attemptId);
- return result.record;
+ return attemptLock(attemptId,owner,async fingerprint=>{
+  const key=submissionKey(fingerprint,attemptId),snapshot=await readRecord(key);
+  if(!snapshot)return null;
+  if(offline())throw new Error("Offline — local submission retained");
+  let {record,progress}=await statusOf(attemptId,owner);
+  const finish=async confirmed=>{
+   if(!sameCompleted(confirmed,snapshot))throw conflict("Completed cloud result differs — local submission retained");
+   await remove(pendingKey(fingerprint,attemptId));await remove(key);return confirmed;
+  };
+  if(record)return finish(record);
+  const journal=await readRecord(pendingKey(fingerprint,attemptId));
+  if(journal){
+   await stageSnapshot(attemptId,snapshot,journal.version,fingerprint);
+   progress=await flushJournal(attemptId,owner,fingerprint);
+  }else if(!samePracticeSnapshot(progress,snapshot)){
+   if((progress?.version??0)!==snapshot.version)throw conflict("Submission conflict — local result retained");
+   await stageSnapshot(attemptId,snapshot,snapshot.version,fingerprint);
+   progress=await flushJournal(attemptId,owner,fingerprint);
+  }
+  const result=await studyRequest("complete-practice",{attemptId,version:progress.version},owner);
+  return finish(result.record);
+ });
 }
-
+export async function archivePendingPractice(id,owner=studentToken()){
+ return attemptLock(id,owner,async fingerprint=>{
+  const key=pendingKey(fingerprint,id),journal=await readRecord(key);
+  if(await readRecord(submissionKey(fingerprint,id)))throw conflict("A pending submission must be resolved before replacing progress");
+  if(journal){
+   await persist("studentConflict:"+fingerprint+":"+id+":"+crypto.randomUUID(),journal);
+   await remove(key);
+  }
+ });
+}
 export function savedQuizMode(record){
  return record.mode==="mock"?"mock":record.quizSettings?.practiceMode===false?"exam":"practice";
 }
