@@ -27,7 +27,7 @@ try{
  const fixture={question:"<b>Which number is even?</b> $2+2$ <img src='javascript:alert(1)' onerror='window.__realXss=1'>",options:["1","2","3","5"],answer:1,subject:"Mathematics",topic:"Numbers",level:0,explanation:"2 is even."};
  assert.equal((await bank.importUploadedFiles([{filename:"Math",questions:[fixture],metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}])).imported,1);
  const db=await openStudentDatabase(path.join(root,"student"),{key:"ab".repeat(32)});
- const api=createApiApp({questionBank:bank,studentRouter:createStudentAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:origin}});
+ const api=createApiApp({questionBank:bank,studentRouter:createStudentAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:origin,MONITOR_ADMIN_TOKEN:"m".repeat(48)}});
  backend=await start(api,4175);
  // Test-only local hosting adapter. Actual Pages Function and actual upstream HTTPS fetch.
  // Never expose the temporary database or any test route outside loopback.
@@ -81,8 +81,9 @@ try{
  assert.ok((await context.cookies()).some(c=>c.name==="__Secure-vn_session"&&c.httpOnly&&c.secure&&c.sameSite==="Strict"));
  assert.match(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session")),/^cookie:[a-f0-9]{64}$/);
  assert.ok(!(await page.evaluate(()=>document.cookie)).includes("__Secure-vn_session"));
- const forbidden=await page.evaluate(async()=>{const r=await fetch("/api/auth/me",{headers:{"X-VN-Client":"cookie","X-VN-Session":"0".repeat(64)}});return r.status;});
- assert.equal(forbidden,401);
+ const forbidden=await page.evaluate(async()=>{const r=await fetch("/api/auth/me",{headers:{"X-VN-Client":"cookie","X-VN-Session":"0".repeat(64)}});return {status:r.status,id:r.headers.get("X-Request-ID")};});
+ assert.equal(forbidden.status,401);assert.match(forbidden.id,/^[a-f0-9-]{36}$/);
+ const admin=await fetch(backendOrigin+"/api/admin/monitor",{headers:{Authorization:"Bearer "+"m".repeat(48)}});assert.equal(admin.status,200);assert.match(admin.headers.get("cache-control"),/no-store/);assert.ok((await admin.json()).traffic.requests>0);
  await page.getByRole("button",{name:"Expand All",exact:true}).click();
  await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
  await page.getByRole("button",{name:"Continue to Quiz Setup"}).click();

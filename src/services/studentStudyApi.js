@@ -29,7 +29,7 @@ async function requestAuth(path,body,owner,legacyToken){
 async function fetchAuth(path,body,owner,legacyToken){
  const response=await fetch("/api/auth/"+path,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",headers:{...cookieHeaders(owner),...(legacyToken?{Authorization:"Bearer "+legacyToken}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
  const isJson=response.headers.get("content-type")?.includes("application/json");
- if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Student service unavailable ("+response.status+")");error.status=response.status;throw error;}
+ if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Student service unavailable ("+response.status+")");error.status=response.status;const trace=response.headers.get("X-Request-ID");if(/^[a-f0-9-]{36}$/i.test(trace||""))error.requestId=trace;throw error;}
  if(response.status===204)return null;
  if(!isJson)throw new Error("Secure student service unavailable. Check API proxy deployment.");
  return response.json();
