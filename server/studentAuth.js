@@ -462,7 +462,8 @@ function resumeMockClock(p,now){
     res.json({activeExams,serverNow:Date.now()});
   });
   router.post("/practice-progress",async(req,res)=>{
-    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf}=req.body||{};
+    const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf,mutationId}=req.body||{};
+    if(mutationId!==undefined&&!validId(mutationId))return fail(res,400,"Invalid mutation ID.");
     if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
     const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions}:null;
@@ -475,13 +476,18 @@ function resumeMockClock(p,now){
       if(data.quizHistory[id]?.[attemptId]) return null;
       const previous=records[attemptId];
       if(previous?.mode==="mock")return null;
+      // Only an identical operation with the same client-issued ID can replay.
+      const mutationHash=mutationId?fingerprint([version,questionIds,answers,currentIndex,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,config,retakeOf]):null;
+      if(previous?.lastMutationId===mutationId&&mutationId){
+        return previous.version===version+1&&previous.lastMutationHash===mutationHash?previous:null;
+      }
       const quizId=previous?.quizId||quizRoot(data,id,retakeOf,attemptId,questionIds,"practice");
       if(!quizId||(previous&&retakeOf&&quizRoot(data,id,retakeOf,attemptId,questionIds,"practice")!==quizId))return null;
       if(previous?.quizSettings&&config&&JSON.stringify(previous.quizSettings)!==JSON.stringify(config))return null;
       if((previous?.version??0)!==version || (previous&&JSON.stringify(previous.questionIds)!==JSON.stringify(questionIds))) return null;
       if(previous&&JSON.stringify(previous.optionOrders??null)!==JSON.stringify(optionOrders??null))return null;
       if(!previous&&Object.keys(records).length>=50) return null;
-      return records[attemptId]={attemptId,quizId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
+      return records[attemptId]={attemptId,quizId,questionIds,answers,optionOrders:optionOrders??null,canonicalAnswers:optionOrders?answers.map((a,i)=>a===null?null:optionOrders[i][a]):null,reviewFlags:reviewFlags??previous?.reviewFlags??null,fiftyFiftyFlags:fiftyFiftyFlags??previous?.fiftyFiftyFlags??null,hiddenOptions:hiddenOptions??previous?.hiddenOptions??null,currentIndex,version:version+1,updatedAt:Date.now(),mode:"practice",...(mutationId?{lastMutationId:mutationId,lastMutationHash:mutationHash}:{}),...(config||previous?.quizSettings?{quizSettings:config||previous.quizSettings}:{})};
     });
     if(!result) return fail(res,409,"Progress conflict or limit reached.");
     res.json({progress:result});
@@ -562,6 +568,16 @@ function resumeMockClock(p,now){
     if(!questions.every((q,i)=>q&&Array.isArray(q.options)&&q.options.length===record.optionOrders[i].length))return fail(res,409,"Original questions unavailable or changed.");
     const snapshot=questions.map((q,i)=>({...q,questionId:record.questionIds[i],originalOptionIndices:record.optionOrders[i],options:record.optionOrders[i].map(j=>q.options[j]),answer:record.optionOrders[i].indexOf(q.answer)}));
     res.json({record,questions:snapshot,fileImageMap});
+  });
+  // Lightweight per-attempt acknowledgement, scoped to the authenticated student.
+  router.get("/practice-status/:attemptId",async(req,res)=>{
+    const attemptId=req.params.attemptId,id=req.student.id;
+    if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
+    const data=await readUser(id,"activeExams","quizHistory");
+    const record=data.quizHistory[id]?.[attemptId],progress=data.activeExams[id]?.[attemptId];
+    if(record?.mode==="practice")return res.json({record});
+    if(progress?.mode==="practice")return res.json({progress});
+    return res.json({progress:null,record:null});
   });
   router.get("/practice-resume/:attemptId",async(req,res)=>{
     const attemptId=req.params.attemptId;

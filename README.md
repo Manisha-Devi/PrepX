@@ -55,3 +55,7 @@ Public question-bank listing uses a weak content ETag with mandatory revalidatio
 ## Phase 8 — quiz image performance
 
 Original image resources and response schema are unchanged. A bounded per-bank-service LRU caches base64 image strings (8 MiB estimated UTF-16 string storage, 128 entries); inode/size/mtime/ctime checks invalidate replaced files; missing and unsafe files are not cached. Exact file extension takes priority over same-stem fallback. Imports clear image cache. No image transcoding occurs on the server; browser optimization is separate. Run npm run benchmark:quiz for synthetic 5,000-question selection and 24 image resources. Fixture bytes are synthetic, not actual decoded pictures; timing depends on filesystem and hardware.
+
+## Phase 9 — offline sync protocol
+
+Practice progress accepts an optional mutationId. Identical retry of the last committed operation at the preceding version returns the same acknowledgement without incrementing the version or applying answers twice; reuse with different data and stale writes from another device remain conflicts. Legacy clients retain strict version checking. GET /api/auth/practice-status/:attemptId is an authenticated, no-store, per-student lookup of a practice progress or completed record, with no mock answer keys. Completion remains idempotent by attempt ID. LowDB schema version is unchanged; mutation metadata is stored in the existing progress record. Mock timers, deadlines, pause and switch behavior are not changed; offline clients cannot replay timed mock actions.
