@@ -1,3 +1,4 @@
+import {loadQuestionBank} from "../services/publicQuestionApi";
 import React,{useEffect,useRef,useState} from "react";
 import {Link,useNavigate} from "react-router-dom";
 import {studentToken,studyRequest} from "../services/studentStudyApi";
@@ -43,7 +44,7 @@ function DashboardIcon({ name, className = "" }) {
 export default function StudentHome(){
  const navigate=useNavigate(),[files,setFiles]=useState([]),[user,setUser]=useState(null),[dark,setDark]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[exam,setExam]=useState("JKSSB JA"),[search,setSearch]=useState(""),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[opened,setOpened]=useState(()=>new Set());
  useEffect(()=>{let active=true;const owner=studentToken();if(!owner){navigate("/login",{replace:true});return;}setLoading(true);setError("");
- Promise.all([studyRequest("me",undefined,owner),studyRequest("settings",undefined,owner),fetch(base+"/api/question-bank",{signal:AbortSignal.timeout(20000),cache:"no-store"}).then(async r=>{if(!r.ok)throw new Error("Could not load question bank");const d=await r.json();if(!Array.isArray(d.files))throw new Error("Invalid question bank response");return d.files;})]).then(([u,s,f])=>{if(active&&studentToken()===owner){setUser(u.user);setDark(!!s.settings.dark);setFiles(f);setSelected(old=>old.filter(id=>f.some(x=>x.filename===id)));}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[navigate,refresh]);
+ Promise.all([studyRequest("me",undefined,owner),studyRequest("settings",undefined,owner),loadQuestionBank(base).then(d=>d.files)]).then(([u,s,f])=>{if(active&&studentToken()===owner){setUser(u.user);setDark(!!s.settings.dark);setFiles(f);setSelected(old=>old.filter(id=>f.some(x=>x.filename===id)));}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[navigate,refresh]);
  const [examDropdownOpen,setExamDropdownOpen]=useState(false);
  const examDropdownRef=useRef(null),examTriggerRef=useRef(null),examRadioRefs=useRef([]);
   const examOptions = [...new Set(["JKSSB JA", "JKSSB Constable", "JKSSB FAA", ...files.flatMap(f => Array.isArray(f.metadata?.exams) ? f.metadata.exams : [])])];

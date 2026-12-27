@@ -1,3 +1,4 @@
+import {loadQuestionBank} from "../services/publicQuestionApi";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AppHeader from "../components/AppHeader";
@@ -52,15 +53,7 @@ function ServerDataPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API_BASE_URL}/api/question-bank`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(20000),
-      });
-      const body = await response.json();
-      if (!response.ok) {
-        throw new Error(body.error || "Could not load the server question bank.");
-      }
-      if (!Array.isArray(body.files)) throw new Error("Invalid question-bank response from server.");
+      const body=await loadQuestionBank(API_BASE_URL);
       setFiles(body.files);
       setSelectedNames(old => old.filter(name => body.files.some(f => f.filename === name)));
     } catch (loadError) {

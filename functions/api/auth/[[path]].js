@@ -25,10 +25,11 @@ export async function onRequest({request,env}){
   h.set("Authorization",authorization);
  }
  try{
-  const response=await fetch(upstream,{method:request.method,headers:h,body:request.method==="POST"?request.body:undefined,redirect:"manual",cache:"no-store"});
+  const signal=AbortSignal.timeout(12000);
+  const response=await fetch(upstream,{method:request.method,headers:h,body:request.method==="POST"?request.body:undefined,redirect:"manual",cache:"no-store",signal});
   if(response.status>=300&&response.status<400)return fail(502,"Unexpected auth redirect.");
   const out=new Headers(baseHeaders);
   for(const name of ["Content-Type","Retry-After","WWW-Authenticate","Set-Cookie"])if(response.headers.has(name))out.set(name,response.headers.get(name));
   return new Response(response.body,{status:response.status,headers:out});
- }catch{return fail(502,"Student service unavailable.");}
+ }catch(error){return error?.name==="TimeoutError"||error?.name==="AbortError"?fail(504,"Student service timed out. Check saved progress before retrying."):fail(502,"Student service unavailable.");}
 }

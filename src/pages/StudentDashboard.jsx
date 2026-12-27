@@ -7,7 +7,7 @@ import SubjectPerformance from "../components/SubjectPerformance";
 const dayKey=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
 export default function StudentDashboard(){
  const navigate=useNavigate(),[data,setData]=useState(null),[user,setUser]=useState(null),[error,setError]=useState(""),[dark,setDark]=useState(false);
- useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy(),studyRequest("me"),studyRequest("settings")]).then(([d,u,s])=>{if(active){setData(d);setUser(u.user);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
+ useEffect(()=>{let active=true;if(!studentToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy("summary"),studyRequest("me"),studyRequest("settings")]).then(([d,u,s])=>{if(active){setData(d);setUser(u.user);setDark(!!s.settings.dark);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate]);
  const history=data?.history||[],completedCount=groupCompletedQuizzes(history).length,verified=history.filter(r=>r.scoreVerified),correct=verified.reduce((s,r)=>s+r.correct,0),attempted=verified.reduce((s,r)=>s+r.correct+r.wrong,0);
  const days=new Set(history.map(r=>dayKey(r.completedAt)));let streak=0,now=Date.now();if(!days.has(dayKey(now)))now-=86400000;while(days.has(dayKey(now-streak*86400000)))streak++;
  const tools=[["Quiz History","Review completed quizzes","/history","lavender","history"],["Wrong Questions","Improve weak answers","/wrong-questions","red","wrong"],["Bookmarks","Saved questions","/bookmarks","blue","bookmark"],["Detailed Analysis","Performance insights","/analytics","lavender","chart"]];

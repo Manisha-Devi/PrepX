@@ -3,7 +3,7 @@ const key="vidyaneer.student.session";
 const markerPrefix="cookie:";
 const isMarker=value=>typeof value==="string"&&/^cookie:[a-f0-9]{64}$/.test(value);
 export function studentToken(){return sessionStorage.getItem(key)||localStorage.getItem(key);}
-export function clearStudentSession(){sessionStorage.removeItem(key);localStorage.removeItem(key);}
+export function clearStudentSession(){pendingReads.clear();sessionStorage.removeItem(key);localStorage.removeItem(key);}
 function storeMarker(id,remember){
  if(!/^[a-f0-9]{64}$/.test(id||""))throw new Error("Secure session response invalid.");
  clearStudentSession();(remember?localStorage:sessionStorage).setItem(key,markerPrefix+id);
@@ -11,7 +11,22 @@ function storeMarker(id,remember){
 function cookieHeaders(owner){
  return {"Content-Type":"application/json","X-VN-Client":"cookie",...(isMarker(owner)?{"X-VN-Session":owner.slice(markerPrefix.length)}:{})};
 }
+const pendingReads=new Map();
 async function requestAuth(path,body,owner,legacyToken){
+ const write=body!==undefined||path.startsWith("mock-resume/");
+ if(write)pendingReads.clear();
+ const share=!write&&isMarker(owner)&&studentToken()===owner&&!legacyToken;
+ const id=owner+"\n"+path;
+ if(share&&pendingReads.has(id))return structuredClone(await pendingReads.get(id));
+ const promise=fetchAuth(path,body,owner,legacyToken);
+ if(share&&pendingReads.size<64)pendingReads.set(id,promise);
+ try{return structuredClone(await promise);}
+ finally{
+  if(write)pendingReads.clear();
+  if(pendingReads.get(id)===promise)pendingReads.delete(id);
+ }
+}
+async function fetchAuth(path,body,owner,legacyToken){
  const response=await fetch("/api/auth/"+path,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",headers:{...cookieHeaders(owner),...(legacyToken?{Authorization:"Bearer "+legacyToken}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
  const isJson=response.headers.get("content-type")?.includes("application/json");
  if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Student service unavailable ("+response.status+")");error.status=response.status;throw error;}
@@ -21,7 +36,9 @@ async function requestAuth(path,body,owner,legacyToken){
 }
 export async function accountRequest(path,body,owner){
  if(owner&&!isMarker(owner))throw new Error("Secure session upgrade pending. Reopen the app when online.");
- return requestAuth(path,body,owner);
+ const data=await requestAuth(path,body,owner);
+ if(owner&&studentToken()!==owner)throw new Error("Student session changed");
+ return data;
 }
 export async function startStudentSession(path,body){
  const data=await requestAuth(path,body);
@@ -61,10 +78,9 @@ export async function studyRequest(path,body,expectedToken=studentToken()){
  return data;
 }
 // Recover completed submissions retained on this device for the current session.
-let studyLoad=null;
-export function loadStudy(){
- const owner=studentToken();
- if(studyLoad?.owner===owner)return studyLoad.promise;
+let recoveryLoad=null;
+function recoverPending(owner){
+ if(recoveryLoad?.owner===owner)return recoveryLoad.promise;
  const promise=(async()=>{
   let pending=0,recoveryError="";
   if(owner){
@@ -85,12 +101,56 @@ export function loadStudy(){
     }
    }catch(e){recoveryError=e.message;}
   }
-  const data=await studyRequest("study",undefined,owner);
-  return {...data,pendingSubmissions:pending,submissionRecoveryError:recoveryError};
+  return {pendingSubmissions:pending,submissionRecoveryError:recoveryError};
  })();
- studyLoad={owner,promise};
- promise.finally(()=>{if(studyLoad?.promise===promise)studyLoad=null;}).catch(()=>{});
+ recoveryLoad={owner,promise};
+ promise.finally(()=>{if(recoveryLoad?.promise===promise)recoveryLoad=null;}).catch(()=>{});
  return promise;
+}
+export async function loadStudySnapshot(view="full",owner=studentToken()){
+ if(view==="full")return studyRequest("study",undefined,owner);
+ if(view==="active")return studyRequest("study?view=active",undefined,owner);
+ const first=await studyRequest("study?view=summary&offset=0&limit=100",undefined,owner);
+ // Compatible with older backend versions, which return the full snapshot.
+ if(!first.historyPage)return first;
+ const all=[...first.history],snapshot=first.historyPage.snapshot,total=first.historyPage.total;
+ let next=first.historyPage.nextOffset;
+ while(next!==null){
+  if(!Number.isSafeInteger(next)||next!==all.length||next>=total||!snapshot)throw new Error("Invalid history pagination");
+  const page=await studyRequest("study?view=summary&offset="+next+"&limit=100&snapshot="+encodeURIComponent(snapshot),undefined,owner);
+  if(page.historyPage?.snapshot!==snapshot||page.historyPage?.total!==total||!Array.isArray(page.history)||!page.history.length)throw new Error("History changed. Refresh and try again.");
+  all.push(...page.history);next=page.historyPage.nextOffset;
+ }
+ if(all.length!==total)throw new Error("Incomplete history response");
+ return {...first,history:all};
+}
+const studyLoads=new Map();
+export function loadStudy(view="full"){
+ const owner=studentToken(),id=owner+"\n"+view;
+ if(studyLoads.has(id))return studyLoads.get(id);
+ const recovery=recoverPending(owner);
+ const promise=(async()=>({...await loadStudySnapshotAfterRecovery(),...await recovery}))();
+ // Start recovery before loading the view, and share it across different screens.
+ function loadStudySnapshotAfterRecovery(){return recovery.then(()=>loadStudySnapshot(view,owner));}
+ studyLoads.set(id,promise);
+ promise.finally(()=>{if(studyLoads.get(id)===promise)studyLoads.delete(id);}).catch(()=>{});
+ return promise;
+}
+export async function loadSavedQuestions(path,owner=studentToken(),isActive=()=>true){
+ if(!["bookmarks","wrong-questions"].includes(path))throw new Error("Invalid saved list");
+ const all=[];let offset=0,snapshot,total;
+ while(isActive()){
+  const page=await studyRequest(path+"?offset="+offset+"&limit=100"+(snapshot?"&snapshot="+encodeURIComponent(snapshot):""),undefined,owner);
+  if(!isActive())return null;
+  if(!Array.isArray(page.items)||!Number.isSafeInteger(page.total)||page.total<0)throw new Error("Invalid saved question response");
+  if(snapshot&&(page.snapshot!==snapshot||page.total!==total))throw new Error("Saved questions changed. Refresh and try again.");
+  snapshot=page.snapshot;total=page.total;all.push(...page.items);
+  const next=page.nextOffset===undefined?(all.length<total?all.length:null):page.nextOffset;
+  if(next===null){if(all.length!==total)throw new Error("Incomplete saved question response");return {items:all,total};}
+  if(!page.items.length||next!==all.length||next<=offset||next>=total)throw new Error("Invalid saved question pagination");
+  offset=next;
+ }
+ return null;
 }
 export const saveBookmark=(questionId,saved)=>studyRequest("bookmarks",{questionId,saved});
 export const discardPractice=attemptId=>studyRequest("discard-practice",{attemptId});
