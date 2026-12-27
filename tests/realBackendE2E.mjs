@@ -1,3 +1,4 @@
+import {summarizeBrowserCoverage} from "./helpers/browserCoverage.mjs";
 import {chromium} from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -137,14 +138,9 @@ try{
  assert.equal((await context.cookies()).filter(c=>c.name==="__Secure-vn_session").length,0);
  assert.deepEqual(errors,[]);
  const entries=await page.coverage.stopJSCoverage();
- const coverage=entries.filter(e=>e.url.startsWith(origin+"/assets/")&&e.url.endsWith(".js")).map(e=>{
-  const ranges=[...e.ranges].sort((a,b)=>a.start-b.start);let end=0,used=0;
-  for(const range of ranges){used+=Math.max(0,range.end-Math.max(end,range.start));end=Math.max(end,range.end);}
-  return {file:new URL(e.url).pathname,generatedChars:e.text.length,executedChars:used};
- });
- const total=coverage.reduce((n,e)=>n+e.generatedChars,0),used=coverage.reduce((n,e)=>n+e.executedChars,0);
- assert.ok(total>0&&used>0);
- const report={scope:"Chromium generated JavaScript range coverage, integrated journey only; not source-line coverage",files:coverage,generatedChars:total,executedChars:used,percent:+(used/total*100).toFixed(2)};
+ const report=summarizeBrowserCoverage(entries,origin);
+ const {generatedChars:total,executedChars:used}=report;
+ assert.ok(total>0&&used>0&&used<=total);
  await fs.writeFile(path.join(output,"browser-coverage.json"),JSON.stringify(report,null,2));
  console.log("PHASE10_BROWSER_COVERAGE "+JSON.stringify({generatedChars:total,executedChars:used,percent:report.percent}));
  console.log("Passed integrated HTTPS gateway, real LowDB signup, guest, scored quiz, offline answers, lost completion response, history, cross-account isolation and logout");
