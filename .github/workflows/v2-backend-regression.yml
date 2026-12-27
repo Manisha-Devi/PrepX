@@ -27,3 +27,4 @@ jobs:
           name: dependency-security-audit
           path: npm-audit-*.json
       - run: npm test
+      - run: npm run benchmark
