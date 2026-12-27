@@ -17,7 +17,7 @@ export function pageInfo(total,offset,limit){
  const next=offset+limit;
  return {total,offset,limit,nextOffset:next<total?next:null};
 }
-const summaryFields=["attemptId","quizId","mode","quizSettings","completedAt","total","answered","correct","wrong","skipped","accuracy","scorePercent","scoreVerified","durationSeconds","breakdown","difficulty"];
+const summaryFields=["attemptId","quizId","mode","examName","quizSettings","completedAt","total","answered","correct","wrong","skipped","accuracy","scorePercent","scoreVerified","durationSeconds","breakdown","difficulty"];
 export const historySummary=record=>Object.fromEntries(summaryFields.filter(k=>Object.hasOwn(record,k)).map(k=>[k,record[k]]));
 // Compress public JSON only. Avoid compression side channels and shared caching on private responses.
 let activeCompression=0;
