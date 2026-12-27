@@ -1,3 +1,5 @@
+import {decryptBackup} from "../server/protectedBackup.js";
+const backupTestKey="ab".repeat(32);
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -8,13 +10,13 @@ import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } fro
 test("serialized writes, rollback, persistence and backup", async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(),"vidyaneer-"));
  try {
-  const db = await openStudentDatabase(dir);
+  const db = await openStudentDatabase(dir,{key:backupTestKey});
   await Promise.all(Array.from({length:20},()=>db.transact(d=>{d.dailyActivity.count=(d.dailyActivity.count||0)+1;})));
   await assert.rejects(db.transact(d=>{d.dailyActivity.count=0;throw Error("abort");}));
   assert.equal((await db.read()).dailyActivity.count,20);
   const backup=await db.backup();
-  assert.equal(JSON.parse(await fs.readFile(backup,"utf8")).dailyActivity.count,20);
-  const reopened=await openStudentDatabase(dir);
+  assert.equal(JSON.parse(decryptBackup(await fs.readFile(backup),"students",backupTestKey).toString("utf8")).dailyActivity.count,20);
+  const reopened=await openStudentDatabase(dir,{key:backupTestKey});
   assert.equal((await reopened.read()).dailyActivity.count,20);
  } finally {await fs.rm(dir,{recursive:true,force:true});}
 });
@@ -41,12 +43,12 @@ test("private student storage rejects overlapping roots and unsafe file links",a
   const external=path.join(bank,"data.json");await fs.writeFile(external,"{}");
   const file=path.join(student,"students.json");
   await fs.symlink(external,file);
-  await assert.rejects(openStudentDatabase(student),/Invalid private database entry/);
+  await assert.rejects(openStudentDatabase(student,{key:backupTestKey}),/Invalid private database entry/);
   await fs.unlink(file);
   await fs.link(external,file);
-  await assert.rejects(openStudentDatabase(student),/Invalid private database entry/);
+  await assert.rejects(openStudentDatabase(student,{key:backupTestKey}),/Invalid private database entry/);
   await fs.unlink(file);
-  const db=await openStudentDatabase(student);
+  const db=await openStudentDatabase(student,{key:backupTestKey});
   await fs.symlink(bank,path.join(student,"backups"),"dir");
   await assert.rejects(db.backup(),/Invalid private database entry/);
   assert.equal(await fs.readFile(external,"utf8"),"{}");

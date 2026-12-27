@@ -1,8 +1,8 @@
 import { Low } from "lowdb";
-import { JSONFile } from "lowdb/node";
+import {atomicPrivateWrite,readRegular,safeEntry,sha256,saveEncryptedBackup,backupKey} from "./protectedBackup.js";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+
 
 const defaults = () => ({
   schemaVersion: 1, users: {}, sessions: {}, settings: {},
@@ -36,54 +36,66 @@ export async function privateStudentDirectory(directory,excludedRoots){
   }
   return candidate;
 }
-async function rejectUnsafeEntry(filename,directory=false){
-  const stat=await fs.lstat(filename).catch(e=>{if(e.code==="ENOENT")return null;throw e;});
-  if(stat&&(stat.isSymbolicLink()||!(directory?stat.isDirectory():stat.isFile())||(!directory&&stat.nlink!==1)))throw new Error("Invalid private database entry");
+export function validateStudentData(data){
+ if(!data||typeof data!=="object"||Array.isArray(data)||data.schemaVersion!==1)throw Error("Unsupported student database schema");
+ for(const key of Object.keys(defaults())){
+  if(key!=="schemaVersion"&&(!data[key]||typeof data[key]!=="object"||Array.isArray(data[key])))throw Error("Invalid database collection: "+key);
+ }
+ return data;
 }
-export async function openStudentDatabase(directory) {
-  if (!directory || !path.isAbsolute(directory)) throw new Error("Absolute private database directory required");
-  await rejectUnsafeEntry(directory,true);
-  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  await fs.chmod(directory, 0o700);
-  const filename = path.join(directory, "students.json");
-  await rejectUnsafeEntry(filename);
-  const db = new Low(new JSONFile(filename), defaults());
-  await db.read();
-  if (db.data.schemaVersion !== 1) throw new Error("Unsupported student database schema");
-  for (const key of Object.keys(defaults())) {
-    if (key !== "schemaVersion" && (!db.data[key] || typeof db.data[key] !== "object" || Array.isArray(db.data[key]))) throw new Error("Invalid database collection: " + key);
+export function decodeStudentData(bytes){
+ try{return validateStudentData(JSON.parse(bytes.toString("utf8")));}
+ catch(error){throw Error("Student database is corrupt or invalid: "+(error instanceof SyntaxError?"invalid JSON":error.message));}
+}
+export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCRYPTION_KEY,backupDirectory=path.join(directory||"","backups"),keep=process.env.BACKUP_KEEP||14}={}) {
+ if(!directory||!path.isAbsolute(directory))throw Error("Absolute private database directory required");
+ await safeEntry(directory,true);await fs.mkdir(directory,{recursive:true,mode:0o700});await fs.chmod(directory,0o700);
+ const filename=path.join(directory,"students.json"),marker=path.join(directory,".students-initialized");
+ const existing=await safeEntry(filename),initialized=await safeEntry(marker);
+ if(!existing&&(initialized||await safeEntry(path.join(directory,"backups"),true)))throw Error("Student database missing; restore to a new directory before restarting");
+ let expected=null;
+ const adapter={
+  async read(){
+   if(!existing)return null;
+   const bytes=await readRegular(filename);const data=decodeStudentData(bytes);expected=sha256(bytes);return data;
+  },
+  async write(data){
+   validateStudentData(data);
+   const bytes=Buffer.from(JSON.stringify(data,null,2)+"\n");
+   decodeStudentData(bytes);
+   if(bytes.length>128*1024*1024)throw Error("Student database exceeds 128 MiB safety limit");
+   await assertUnchanged();
+   await atomicPrivateWrite(filename,bytes);expected=sha256(bytes);
   }
-  await db.write();
-  await fs.chmod(filename, 0o600);
-  let queue = Promise.resolve();
-  const serial = operation => {
-    const pending = queue.then(operation);
-    queue = pending.catch(() => {});
-    return pending;
-  };
-  return {
-    read: () => serial(() => structuredClone(db.data)),
-    transact: operation => serial(async () => {
-      const previous = db.data;
-      const draft = structuredClone(previous);
-      const result = await operation(draft);
-      const output = structuredClone(result);
-      db.data = structuredClone(draft);
-      try { await db.write(); } catch (error) { db.data = previous; throw error; }
-      return output;
-    }),
-    backup: () => serial(async () => {
-      const folder = path.join(directory, "backups");
-      await rejectUnsafeEntry(folder,true);
-      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-      await fs.chmod(folder,0o700);
-      const target = path.join(folder, "students-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + randomUUID() + ".json");
-      const temporary = target + ".tmp";
-      try {
-        await fs.writeFile(temporary, JSON.stringify(db.data, null, 2), { flag: "wx", mode: 0o600 });
-        await fs.rename(temporary, target);
-      } finally { await fs.rm(temporary, { force: true }); }
-      return target;
-    })
-  };
+ };
+ async function assertUnchanged(){
+  const current=await safeEntry(filename);
+  if(expected===null){if(current)throw Error("Student database appeared unexpectedly");return;}
+  if(!current||sha256(await readRegular(filename))!==expected)throw Error("Student database changed or is corrupt; stop and inspect storage");
+ }
+ const db=new Low(adapter,defaults());
+ await db.read();
+ validateStudentData(db.data);
+ if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=1\n"));
+ if(!existing)await db.write();
+ else await fs.chmod(filename,0o600);
+ let queue=Promise.resolve();
+ const serial=operation=>{const pending=queue.then(operation);queue=pending.catch(()=>{});return pending;};
+ return {
+  read:()=>serial(()=>structuredClone(db.data)),
+  transact:operation=>serial(async()=>{
+   const previous=db.data,draft=structuredClone(previous);
+   const result=await operation(draft),output=structuredClone(result);
+   validateStudentData(draft);db.data=structuredClone(draft);
+   try{await db.write();}catch(error){db.data=previous;throw error;}
+   return output;
+  }),
+  backup:({folder=backupDirectory}={})=>serial(async()=>{
+   backupKey(key);
+   await assertUnchanged();
+   const bytes=await readRegular(filename);
+   if(sha256(bytes)!==expected)throw Error("Student database changed or is corrupt; stop and inspect storage");
+   return saveEncryptedBackup({folder,kind:"students",bytes,key,keep,verify:decodeStudentData});
+  })
+ };
 }

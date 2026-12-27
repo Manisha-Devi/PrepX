@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import {atomicPrivateWrite} from "./protectedBackup.js";
 
 const supportedImageTypes = {
   ".gif": "image/gif",
@@ -214,13 +215,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
   const counterPath = path.join(assetDirectory, ".serial-counter");
   const defaultExams = ["JKSSB JA", "JKSSB Constable", "JKSSB FAA"];
   const validId = /^JSON\/\d{4}\/(0[1-9]|1[0-2])\/\d{4,}$/;
-  const atomicWrite = async (target, value) => {
-    const temporary = target + "." + crypto.randomUUID() + ".tmp";
-    try {
-      await fs.writeFile(temporary, JSON.stringify(value, null, 2) + "\n", { flag: "wx" });
-      await fs.rename(temporary, target);
-    } finally { await fs.rm(temporary, { force: true }); }
-  };
+  const atomicWrite = (target,value) => atomicPrivateWrite(target,Buffer.from(JSON.stringify(value,null,2)+"\n"));
   const allocateId = async () => {
     const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).formatToParts(new Date());
     const prefix = "JSON/" + month.find(p => p.type === "year").value + "/" + month.find(p => p.type === "month").value + "/";

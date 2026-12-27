@@ -21,3 +21,9 @@ node_modules/
 
 # Lowdb question bank (created at runtime)
 /data/question-bank.json
+
+# Private runtime artifacts — never commit backups or student data
+*.vnbak
+students.json
+.students-initialized
+students-*.json

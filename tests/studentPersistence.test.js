@@ -1,3 +1,5 @@
+import {decryptBackup} from "../server/protectedBackup.js";
+const backupTestKey="ab".repeat(32);
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -14,7 +16,7 @@ test("LowDB practice survives process-style reopen, preserves isolation and reje
  const q={questionId:"q1",question:"Sample",options:["A","B"],answer:0,subject:"Math",topic:"Arithmetic",level:0};
  const lookupQuestions=async(ids,images=false)=>{const questions=ids.map(id=>id==="q1"?q:null);return images?{questions,fileImageMap:{}}:questions;};
  async function boot(){
-  const db=await openStudentDatabase(directory);
+  const db=await openStudentDatabase(directory,{key:backupTestKey});
   const app=express();app.use(express.json());app.use("/auth",createStudentAuthRouter(db,{lookupQuestions}));
   server=app.listen(0,"127.0.0.1");await once(server,"listening");
   const base="http://127.0.0.1:"+server.address().port+"/auth/";
@@ -41,7 +43,7 @@ test("LowDB practice survives process-style reopen, preserves isolation and reje
   const {record}=await finish.json();assert.equal(record.wrong,1);assert.equal(record.scoreVerified,true);
   const backup=await db.backup();
   assert.equal((await fs.stat(backup)).mode&0o777,0o600);
-  const backupData=JSON.parse(await fs.readFile(backup,"utf8"));
+  const backupData=JSON.parse(decryptBackup(await fs.readFile(backup),"students",backupTestKey).toString("utf8"));
   assert.equal(backupData.quizHistory[a.user.id][progress.attemptId].wrong,1);
   assert.ok(!JSON.stringify(backupData).includes(a.token));
   await stop();
