@@ -1,0 +1,33 @@
+name: Production deployment verification
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_sha:
+        description: Exact deployed main commit SHA
+        required: true
+      backend_sha:
+        description: Exact deployed server commit SHA
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: production-verification
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify live releases without changing data
+        env:
+          FRONTEND_ORIGIN: ${{ vars.VN_FRONTEND_ORIGIN }}
+          BACKEND_ORIGIN: ${{ vars.VN_BACKEND_ORIGIN }}
+          FRONTEND_SHA: ${{ inputs.frontend_sha }}
+          BACKEND_SHA: ${{ inputs.backend_sha }}
+        run: |
+          test -n "$FRONTEND_ORIGIN" && test -n "$BACKEND_ORIGIN"
+          node scripts/verifyDeployment.mjs "$FRONTEND_ORIGIN" "$BACKEND_ORIGIN" "$FRONTEND_SHA" "$BACKEND_SHA"

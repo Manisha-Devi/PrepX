@@ -54,3 +54,7 @@ The normal visual suite is retained. The CI workflow additionally checks out a p
 ## Phase 11 — request tracing
 
 The auth gateway forwards only valid UUIDv4 backend X-Request-ID response headers; client-supplied trace IDs are not forwarded. Gateway-local failures receive a separate generated request ID. API errors expose valid request IDs on the Error object for diagnostics without changing existing UI. Monitoring is a separate read-only backend admin endpoint, not routed through the student gateway. No student or import credentials grant monitoring access. The integrated test checks propagation through actual HTTPS and authorized metrics access. No new frontend environment variable required.
+
+## Phase 12 — deployment validation
+
+Production build generates release.json with exact commit and SHA-256 entry asset hashes. CI tests the manifest, read-only live verification and non-destructive rollback candidate preparation. See DEPLOYMENT.md for the full runbook, prerequisites, protection settings and limitations. The push tree gate checks tested source parity; external hosts must enforce promotion gates separately.
