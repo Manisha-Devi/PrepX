@@ -10,7 +10,8 @@ import { createStudentMailer } from "./studentMailer.js";
 import { createQuestionBankService } from "./questionBank.js";
 import { createBackupHandler } from "./backup.js";
 import {backupKey,retentionCount,scheduleBackups,privateFolder} from "./protectedBackup.js";
-import {backupQuestionBank} from "./dataProtection.js";
+import {backupQuestionBank,validateQuestionBankDirectory} from "./dataProtection.js";
+import {assertProductionStorage,readiness} from "./productionConfig.js";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,7 +20,12 @@ const projectRoot = path.resolve(
 const dataDirectory = path.join(projectRoot, "server", "data");
 const bundledJsonDirectory = process.env.QUESTION_BANK_DIR || path.join(dataDirectory, "json");
 const resourceDirectory = process.env.QUESTION_RESOURCE_DIR || path.join(dataDirectory, "resources");
+const strict=process.env.VN_REQUIRE_PRODUCTION==="true";
+if(strict)await assertProductionStorage(process.env,dataDirectory);
 await fs.mkdir(bundledJsonDirectory, { recursive: true });
+let bankValidated=false;
+try{bankValidated=(await validateQuestionBankDirectory(bundledJsonDirectory,resourceDirectory))>0;}catch{if(strict)throw Error("Question bank validation failed");}
+if(strict&&!bankValidated)throw Error("Non-empty validated question bank required");
 
 const questionBank = createQuestionBankService({
   assetDirectory: bundledJsonDirectory,
@@ -56,7 +62,7 @@ if(key){
 }else if(studentDb||process.env.BACKUP_DIR)monitor.log("backup_not_configured");
 
 
-const app = createApiApp({questionBank,studentRouter,monitor,backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
+const app = createApiApp({questionBank,studentRouter,monitor,ready:()=>readiness({monitor,bankValidated,strict,release:process.env.VN_RELEASE_SHA}),backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
 
 const port = Number(process.env.PORT) || 5000;
 

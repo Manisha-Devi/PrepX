@@ -1,0 +1,39 @@
+name: Production release tree gate
+on:
+  push:
+    branches: [main, server]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verified-tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a successful regression run for this exact tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$RELEASE_BRANCH" in
+            main) source=v2-frontend; workflow=v2-frontend-regression.yml ;;
+            server) source=v2-backend; workflow=v2-backend-regression.yml ;;
+            *) exit 1 ;;
+          esac
+          tree=$(git rev-parse HEAD^{tree})
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=$source&status=success&per_page=100" --jq '.workflow_runs[].head_sha')
+          for sha in $runs; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || continue
+            git fetch --no-tags origin "$sha" >/dev/null 2>&1 || continue
+            if [ "$(git rev-parse "$sha^{tree}")" = "$tree" ]; then
+              echo "Verified tree matches successful regression $sha"
+              exit 0
+            fi
+          done
+          echo "::error::No successful source regression found for this production tree."
+          exit 1

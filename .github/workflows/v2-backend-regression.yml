@@ -20,7 +20,7 @@ jobs:
         run: |
           npm audit --json > npm-audit-full.json || true
           npm audit --omit=dev --json > npm-audit-production.json || true
-          node -e 'for (const file of ["npm-audit-full.json","npm-audit-production.json"]) {const a=require("./"+file);if(!a.metadata)throw new Error("Audit unavailable: "+file);console.log(file,JSON.stringify(a.metadata.vulnerabilities));for(const [name,v] of Object.entries(a.vulnerabilities||{}))if(["high","critical"].includes(v.severity))console.log(name,v.severity,JSON.stringify(v.fixAvailable));}'
+          node -e 'for (const file of ["npm-audit-full.json","npm-audit-production.json"]) {const a=require("./"+file);if(!a.metadata)throw new Error("Audit unavailable: "+file);if(file.includes("production")&&(a.metadata.vulnerabilities.high||a.metadata.vulnerabilities.critical))throw new Error("High or critical production dependency vulnerability");console.log(file,JSON.stringify(a.metadata.vulnerabilities));for(const [name,v] of Object.entries(a.vulnerabilities||{}))if(["high","critical"].includes(v.severity))console.log(name,v.severity,JSON.stringify(v.fixAvailable));}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
