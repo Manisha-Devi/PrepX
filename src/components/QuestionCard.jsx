@@ -1,17 +1,13 @@
-import {sanitizeQuestionHtml} from "../utils/questionHtml";
+import SafeQuestionSpan from "./SafeQuestionSpan";
 import React, { useCallback, useState } from 'react';
 import { InlineMath, BlockMath } from 'react-katex';
 import 'katex/dist/katex.min.css';
 
-function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, retryAnswer, retryCompleted, onRetryAnswer, bookmarkControl = null }) {
-  const [fiftyFiftyUsed, setFiftyFiftyUsed] = useState(false);
-  const [hiddenOptions, setHiddenOptions] = useState([]);
-
-  const renderMathAndHTML = useCallback((text) => {
+const QuestionMarkup=React.memo(function QuestionMarkup({text,injectImageSources}) {
     if (!text) return '';
 
     const parts = [];
-    let currentText = String(text);
+    let currentText = injectImageSources ? injectImageSources(String(text)) : String(text);
     let key = 0;
 
     // Process display math ($$...$$) first
@@ -26,7 +22,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
         const beforeText = currentText.substring(0, startIndex);
         if (beforeText.trim()) {
           parts.push(
-            <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeText) }} />
+            <SafeQuestionSpan key={key++} text={beforeText} />
           );
         }
       }
@@ -55,7 +51,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
         const beforeText = currentText.substring(0, startIndex);
         if (beforeText.trim()) {
           parts.push(
-            <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeText) }} />
+            <SafeQuestionSpan key={key++} text={beforeText} />
           );
         }
       }
@@ -75,12 +71,20 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
     // Add any remaining text
     if (currentText.trim()) {
       parts.push(
-        <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(currentText) }} />
+        <SafeQuestionSpan key={key++} text={currentText} />
       );
     }
 
     return parts.length > 0 ? parts : text;
-  }, []);
+
+});
+
+function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, retryAnswer, retryCompleted, onRetryAnswer, bookmarkControl = null, injectImageSources }) {
+  const [fiftyFiftyUsed, setFiftyFiftyUsed] = useState(false);
+  const [hiddenOptions, setHiddenOptions] = useState([]);
+
+  const renderMathAndHTML = text => <QuestionMarkup text={text} injectImageSources={injectImageSources}/>;
+
 
   const getStatusInfo = () => {
     if (userAnswer === undefined) {

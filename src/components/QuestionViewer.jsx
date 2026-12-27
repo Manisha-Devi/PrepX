@@ -1,9 +1,81 @@
-import {sanitizeQuestionHtml} from "../utils/questionHtml";
+import SafeQuestionSpan from "./SafeQuestionSpan";
 import React, { useMemo, useCallback, useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 import { InlineMath, BlockMath } from 'react-katex';
 import 'katex/dist/katex.min.css';
 import './styles/QuestionViewer.css';
+
+const QuestionMarkup=React.memo(function QuestionMarkup({text,injectImageSources}) {
+    if (!text) return null;
+
+    // Process the text with image sources first
+    const processedText = injectImageSources(text);
+
+    // Split by $ for inline math and $$ for display math
+    const parts = [];
+    let currentText = processedText;
+    let key = 0;
+
+    // Handle display math ($$...$$) first
+    while (currentText.includes('$$')) {
+      const startIndex = currentText.indexOf('$$');
+      const endIndex = currentText.indexOf('$$', startIndex + 2);
+
+      if (endIndex === -1) break;
+
+      // Add text before math
+      if (startIndex > 0) {
+        const beforeMath = currentText.substring(0, startIndex);
+        parts.push(
+          <SafeQuestionSpan key={key++} text={beforeMath} />
+        );
+      }
+
+      // Add display math
+      const mathContent = currentText.substring(startIndex + 2, endIndex);
+      parts.push(
+        <BlockMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
+      );
+
+      // Continue with remaining text
+      currentText = currentText.substring(endIndex + 2);
+    }
+
+    // Handle inline math ($...$)
+    while (currentText.includes('$')) {
+      const startIndex = currentText.indexOf('$');
+      const endIndex = currentText.indexOf('$', startIndex + 1);
+
+      if (endIndex === -1) break;
+
+      // Add text before math
+      if (startIndex > 0) {
+        const beforeMath = currentText.substring(0, startIndex);
+        parts.push(
+          <SafeQuestionSpan key={key++} text={beforeMath} />
+        );
+      }
+
+      // Add inline math
+      const mathContent = currentText.substring(startIndex + 1, endIndex);
+      parts.push(
+        <InlineMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
+      );
+
+      // Continue with remaining text
+      currentText = currentText.substring(endIndex + 1);
+    }
+
+    // Add any remaining text
+    if (currentText) {
+      parts.push(
+        <SafeQuestionSpan key={key++} text={currentText} />
+      );
+    }
+
+    return parts.length > 0 ? parts : <SafeQuestionSpan text={processedText} />;
+
+});
 
 const QuestionViewer = React.memo(function QuestionViewer({
   question,
@@ -132,76 +204,8 @@ const QuestionViewer = React.memo(function QuestionViewer({
   }, [handleFiftyFifty, practiceMode, mockMode]);
 
   // Function to render text with both KaTeX math and HTML - memoized for performance
-  const renderMathAndHTML = useCallback((text) => {
-    if (!text) return null;
+  const renderMathAndHTML = text => <QuestionMarkup text={text} injectImageSources={injectImageSources}/>;
 
-    // Process the text with image sources first
-    const processedText = injectImageSources(text);
-
-    // Split by $ for inline math and $$ for display math
-    const parts = [];
-    let currentText = processedText;
-    let key = 0;
-
-    // Handle display math ($$...$$) first
-    while (currentText.includes('$$')) {
-      const startIndex = currentText.indexOf('$$');
-      const endIndex = currentText.indexOf('$$', startIndex + 2);
-
-      if (endIndex === -1) break;
-
-      // Add text before math
-      if (startIndex > 0) {
-        const beforeMath = currentText.substring(0, startIndex);
-        parts.push(
-          <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeMath) }} />
-        );
-      }
-
-      // Add display math
-      const mathContent = currentText.substring(startIndex + 2, endIndex);
-      parts.push(
-        <BlockMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
-      );
-
-      // Continue with remaining text
-      currentText = currentText.substring(endIndex + 2);
-    }
-
-    // Handle inline math ($...$)
-    while (currentText.includes('$')) {
-      const startIndex = currentText.indexOf('$');
-      const endIndex = currentText.indexOf('$', startIndex + 1);
-
-      if (endIndex === -1) break;
-
-      // Add text before math
-      if (startIndex > 0) {
-        const beforeMath = currentText.substring(0, startIndex);
-        parts.push(
-          <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(beforeMath) }} />
-        );
-      }
-
-      // Add inline math
-      const mathContent = currentText.substring(startIndex + 1, endIndex);
-      parts.push(
-        <InlineMath key={key++} math={mathContent} settings={{trust:false,maxExpand:1000,maxSize:20}} />
-      );
-
-      // Continue with remaining text
-      currentText = currentText.substring(endIndex + 1);
-    }
-
-    // Add any remaining text
-    if (currentText) {
-      parts.push(
-        <span key={key++} dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(currentText) }} />
-      );
-    }
-
-    return parts.length > 0 ? parts : <span dangerouslySetInnerHTML={{ __html: sanitizeQuestionHtml(processedText) }} />;
-  }, [injectImageSources]);
 
   // Get current section - using 1-based indexing for proper boundaries - memoized
   const getCurrentSection = useCallback(() => {
