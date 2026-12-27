@@ -1,3 +1,4 @@
+import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -258,9 +259,9 @@ function ServerDataPage() {
           <button type="button" className="vn-refresh-icon" aria-label="Refresh topics" title="Refresh topics" onClick={loadFiles} disabled={loading}><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 8a7 7 0 0 1 12-2l2 6M4 12l2 6a7 7 0 0 0 12-2"/></svg></button>
         </div>
         {!loading && files.some(f => !f.metadata) && <p role="alert">Some server files are missing metadata. Check the deployed server branch and question-bank directory.</p>}
-        {error && <pre className="server-message error" role="alert">{error}</pre>}
+        {error && <ErrorState message={error} onRetry={loadFiles} loading={loading}/>}
         <div className="vn-browse"><span className="vn-browse-title"><DashboardIcon name="notebookTabs" /><strong>Browse Subjects</strong></span><button type="button" className="vn-expand-toggle" aria-label={allOpen ? "Collapse All" : "Expand All"} title={allOpen ? "Collapse All" : "Expand All"} disabled={!keys.length || isSearching} onClick={()=>setOpened(allOpen ? new Set() : new Set(keys))}><DashboardIcon name={allOpen ? "collapse" : "expand"} /></button></div>
-        {loading ? <div className="vn-loading" role="status">{[1,2,3].map(i=><div key={i}/>)}<span>Loading server topics…</span></div> : filteredFiles.length ? <div className="vn-topic-tree">{renderTree(tree)}</div> : <div className="vn-empty">{error ? "Unable to load topics. Try Refresh." : "No matching topics found."}</div>}
+        <div aria-busy={loading}>{loading?<LoadingState label="Loading server topics…"/>:filteredFiles.length?<div className="vn-topic-tree">{renderTree(tree)}</div>:!error?<EmptyState title="No matching topics found." description={searchTerm?"Try another search.":"Choose another exam to browse available topics."} action={searchTerm?"Clear search":undefined} onAction={()=>setSearchTerm("")}/>:null}</div>
         <div className="vn-selected"><span>{selectedFiles.length} {selectedFiles.length === 1 ? "Topic" : "Topics"} Selected</span><strong>{count(selectedFiles)} MCQ'S</strong></div>
         {selectedFiles.length > 0 && <>
           <div className="vn-selected-scroll" role="region" aria-label="Selected topics" tabIndex={0}>

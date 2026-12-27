@@ -89,3 +89,21 @@
  .vn-fullscreen-control:not(.vn-fullscreen-hidden) > .vn-fullscreen-button { animation:vn-fullscreen-reveal 180ms ease-out; }
  @keyframes vn-fullscreen-reveal { from {opacity:0;transform:translateX(5px);} to {opacity:1;transform:translateX(0);} }
 }
+
+/* UI feedback and keyboard/mobile refinements, scoped to student and guest hubs. */
+.vn-stat-skeleton{display:inline-block;width:1.8em;height:.8em;border-radius:5px;background:currentColor;opacity:.15;vertical-align:middle}
+.vn-startup>.vn-feedback{width:min(280px,80vw)}
+.App>:is(.sd,.vn-account,.server-data-page) :is(button,a,input,select,summary):focus-visible{outline:2px solid #6355ca;outline-offset:2px}
+.App>:is(.sd-dark,.vn-dark,.dark-mode) :is(button,a,input,select,summary):focus-visible{outline-color:#c4b5fd}
+.App>:is(.sd,.vn-account,.server-data-page) :is(button,a,input,select,summary){scroll-margin-block-end:86px}
+.App>:is(.sd,.vn-account) :is(.sd-grid,.sd-tile,.sd-tool,.vn-panel,.vn-home-library,.vn-profile-identity>div,.vn-wrong-card){min-width:0;overflow-wrap:anywhere}
+@media(max-width:360px){
+ .App>.sd section{padding-inline:12px}
+ .App>.vn-account .vn-panel{padding-inline:12px}
+ .App>.sd :is(.sd-trend,.sr-calendar){gap:3px;padding-inline:5px}
+ .App>.sd :is(.sd-trend,.sr-calendar)>div{min-width:0;flex:1}
+ .App>.sd .vn-home-children{padding-left:5px}
+}
+@media(prefers-reduced-motion:reduce){
+ .App>:is(.sd,.vn-account,.server-data-page) :is(.vn-home-branch,.vn-home-folder-button>svg,.vn-exam-dropdown-branch,.vn-exam-arrow,.vn-feedback,.vn-skeleton-row span){animation:none!important;transition:none!important;scroll-behavior:auto}
+}

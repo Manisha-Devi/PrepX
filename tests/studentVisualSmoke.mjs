@@ -193,4 +193,46 @@ try{
   console.log(`Passed ${device} ${dark?"dark":"light"} guest, login, quiz and page checks`);
   await context.close();
  }
+ // Test transient states independently from normal screenshots and account mutations.
+ const stateContext=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:320,height:760},reducedMotion:"reduce"});
+ let bankRequests=0,releaseBank;
+ const hold=new Promise(resolve=>{releaseBank=resolve;});
+ const bank={files:[{filename:"Math",questionCount:50,levelCounts:{0:50,1:0,2:0},metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}]};
+ await stateContext.route("**/api/question-bank",async route=>{
+  bankRequests++;
+  if(bankRequests===1){await hold;return route.fulfill({status:503,headers,contentType:"application/json",body:JSON.stringify({error:"Temporary network issue"})});}
+  return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(bank)});
+ });
+ const statePage=await stateContext.newPage();
+ const stateErrors=[];statePage.on("pageerror",e=>stateErrors.push(e.message));
+ try{
+  await statePage.goto("https://127.0.0.1:4173/?mode=quick");
+  const loading=statePage.locator(".vn-feedback-loading").filter({hasText:"Loading server topics"});
+  await loading.waitFor({state:"visible"});
+  assert.equal(await loading.getAttribute("role"),"status");
+  assert.equal(await loading.locator(".vn-skeleton-list").getAttribute("aria-hidden"),"true");
+  assert.equal(await loading.locator(".vn-skeleton-row span").first().evaluate(e=>getComputedStyle(e).animationName),"none");
+  assert.equal(await statePage.getByRole("navigation",{name:"Student navigation"}).count(),0);
+  releaseBank();
+  const error=statePage.getByRole("alert").filter({hasText:"Temporary network issue"});
+  await error.waitFor();
+  assert.equal(await statePage.locator(".vn-feedback-empty").count(),0,"Load failure must not appear as an empty library");
+  await statePage.getByRole("button",{name:"Try again",exact:true}).click();
+  await statePage.locator(".vn-folder-button").first().waitFor({state:"visible"});
+  assert.equal(bankRequests,2);
+  await statePage.getByRole("textbox",{name:"Search topics"}).fill("no-such-topic-xyz");
+  await statePage.getByText("No matching topics found.",{exact:true}).waitFor();
+  await statePage.getByRole("button",{name:"Clear search",exact:true}).click();
+  await statePage.locator(".vn-folder-button").first().waitFor({state:"visible"});
+  const dropdown=statePage.locator("#vn-exam");
+  await dropdown.focus();
+  await statePage.keyboard.press("Enter");
+  assert.equal(await dropdown.getAttribute("aria-expanded"),"true");
+  await statePage.keyboard.press("Escape");
+  assert.equal(await dropdown.getAttribute("aria-expanded"),"false");
+  assert.ok(await statePage.evaluate(()=>document.activeElement?.id==="vn-exam"),"Escape returns focus to exam trigger");
+  assert.ok(await statePage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"320px guest viewport overflow");
+  assert.deepEqual(stateErrors,[]);
+  console.log("Passed 320px guest loading, error, retry, empty search, reduced motion and keyboard navigation");
+ }finally{releaseBank();await stateContext.close();}
 }finally{await browser.close();}
