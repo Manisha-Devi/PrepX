@@ -194,7 +194,7 @@ function ExamPage() {
       }
       await dataManager.setExamData('examMeta', restoredMeta);
       if (restoredMeta.studentAttemptId && studentToken() && restoredMeta.studentSession === await sessionFingerprint()) {
-        cloudSync.current=createProgressSync(restoredMeta.studentAttemptId,quizData.map(q=>q.questionId),restoredMeta.studentVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings,restoredMeta.retakeOf);
+        cloudSync.current=createProgressSync(restoredMeta.studentAttemptId,quizData.map(q=>q.questionId),restoredMeta.studentVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings,restoredMeta.retakeOf,restoredMeta.examName);
       }
       mockVersion.current=restoredMeta.mock?.serverVersion||0;
       setExamMeta(restoredMeta);
@@ -702,7 +702,7 @@ function ExamPage() {
     const owner=studentToken();
     if(!owner || examMeta.studentSession!==await sessionFingerprint(owner)){const error=new Error("Student session changed");error.localQueueFailure=true;throw error;}
     clearTimeout(pendingSyncTimer.current);
-    const snapshot={...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
+    const snapshot={...(examMeta.examName?{examName:examMeta.examName}:{}),...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
     // Queue must commit before we can report a local submission.
     try{await queuePracticeSubmission(examMeta.studentAttemptId,snapshot,owner,{answers,review});}
     catch(error){error.localQueueFailure=true;throw error;}

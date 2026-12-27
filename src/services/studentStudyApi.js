@@ -100,7 +100,7 @@ export function recoverPending(owner=studentToken()){
     const meta=await readRecord("examMeta"),state=await readRecord("examState"),quiz=await readRecord("finalQuiz");
     if(meta?.studentSession===fingerprint&&meta.studentAttemptId&&!meta.localCompletedAt&&!meta.mock&&Array.isArray(quiz)&&quiz.length&&state&&!submissions.includes(meta.studentAttemptId)){
      const id=meta.studentAttemptId;
-     const snapshot={attemptId:id,...(meta.retakeOf?{retakeOf:meta.retakeOf}:{}),...(meta.quizSettings?{quizSettings:meta.quizSettings}:{}),questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),answers:quiz.map((_,i)=>Number.isInteger(state.answers?.[i])?state.answers[i]:null),currentIndex:state.current??0,reviewFlags:quiz.map((_,i)=>!!state.review?.[i]),fiftyFiftyFlags:quiz.map((_,i)=>!!state.fiftyFiftyUsed?.[i]),hiddenOptions:quiz.map((_,i)=>Array.isArray(state.fiftyFiftyUsed?.[i])?state.fiftyFiftyUsed[i]:null)};
+     const snapshot={attemptId:id,...(meta.examName?{examName:meta.examName}:{}),...(meta.retakeOf?{retakeOf:meta.retakeOf}:{}),...(meta.quizSettings?{quizSettings:meta.quizSettings}:{}),questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),answers:quiz.map((_,i)=>Number.isInteger(state.answers?.[i])?state.answers[i]:null),currentIndex:state.current??0,reviewFlags:quiz.map((_,i)=>!!state.review?.[i]),fiftyFiftyFlags:quiz.map((_,i)=>!!state.fiftyFiftyUsed?.[i]),hiddenOptions:quiz.map((_,i)=>Array.isArray(state.fiftyFiftyUsed?.[i])?state.fiftyFiftyUsed[i]:null)};
      // Only stage when a journal exists or the current local state has unsynced edits.
      if(progress.includes(id)&&state.localDirty===true){
       await attemptLock(id,owner,async fp=>{
@@ -200,7 +200,7 @@ function conflict(message="Progress conflict — local progress retained"){
  const e=new Error(message);e.status=409;return e;
 }
 const offline=()=>globalThis.navigator?.onLine===false;
-const payloadFields=[...snapshotFields,"quizSettings","retakeOf","version","mutationId"];
+const payloadFields=[...snapshotFields,"quizSettings","retakeOf","examName","version","mutationId"];
 const payloadOf=s=>Object.fromEntries(payloadFields.filter(k=>s[k]!==undefined).map(k=>[k,s[k]]));
 async function statusOf(id,owner){
  try{return await studyRequest("practice-status/"+encodeURIComponent(id),undefined,owner);}
@@ -254,11 +254,11 @@ async function stageSnapshot(id,snapshot,version,fingerprint){
  if(previous&&(!equal(previous.questionIds,snapshot.questionIds)||!equal(previous.optionOrders,snapshot.optionOrders)))throw conflict("Local quiz identity changed — recovery blocked");
  await persist(key,{...snapshot,version:previous?.version??version,updatedAt:Date.now(),inFlight:previous?.inFlight??null});
 }
-export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf){
+export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf,examName){
  const owner=studentToken();
  let version=initialVersion,queue=Promise.resolve();
  return {save(answers,currentIndex,reviewFlags,fiftyFiftyFlags,hiddenOptions){
-  const snapshot={attemptId,...(retakeOf?{retakeOf}:{}),...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
+  const snapshot={attemptId,...(examName?{examName}:{}),...(retakeOf?{retakeOf}:{}),...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
   const job=queue.catch(()=>{}).then(()=>attemptLock(attemptId,owner,async fingerprint=>{
    if(await readRecord(submissionKey(fingerprint,attemptId)))throw conflict("Submission already queued — local result retained");
    await stageSnapshot(attemptId,snapshot,version,fingerprint);
@@ -348,9 +348,9 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
   const mock=record.mock;
   if(!mock||!Number.isInteger(mock.duration))throw new Error("Original mock configuration is unavailable.");
   const sections=mock.windows?.map(w=>({count:w.end-w.start,minutes:w.to-w.from}))??null;
-  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined,retakeOf:record.attemptId},owner);
+  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined,retakeOf:record.attemptId,examName:record.examName},owner);
   settings={practiceMode:false,quizTime:mock.duration,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
-  meta={startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
+  meta={examName:record.examName,startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
  }else{
   settings=quizSettingsForRetake(record,questions.length);if(!settings)return false;
   meta={startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,quizSettings:settings,retakeOf:record.attemptId};

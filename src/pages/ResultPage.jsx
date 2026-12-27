@@ -533,7 +533,7 @@ function ResultPage() {
               }
               if(accountRetake){
                 if(studentToken()!==owner)throw new Error('Student session changed.');
-                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,retakeOf:previousMeta.studentAttemptId,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
+                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,retakeOf:previousMeta.studentAttemptId,examName:previousMeta.examName,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
               }
               navigate('/exam', { replace: true });
             } catch (error) {
