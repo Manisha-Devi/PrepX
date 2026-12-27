@@ -1,5 +1,6 @@
 import express from "express";
 import {rateLimit} from "./apiSecurity.js";
+import {pageParams,pageInfo,historySummary,fingerprint} from "./apiPerformance.js";
 import { randomUUID } from "node:crypto";
 import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "./studentSecurity.js";
 
@@ -174,12 +175,26 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   // Bank IDs contain two SHA-256 hex digests plus an occurrence suffix. Keep attempt IDs separately bounded.
   const validQuestionId = id => typeof id==="string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id) && id!=="prototype" && !Object.hasOwn(Object.prototype,id);
   router.get("/study",async(req,res)=>{
-    const id=req.student.id;let data=await readUser(id,"quizHistory","bookmarks","activeExams","wrongQuestions");
+    const id=req.student.id,view=req.query.view;
+    if(view!==undefined&&!["summary","active"].includes(view))return fail(res,400,"Invalid study view.");
+    const collections=view==="active"?["activeExams"]:view==="summary"?["quizHistory","activeExams"]:["quizHistory","bookmarks","activeExams","wrongQuestions"];
+    const paging=view==="summary"?pageParams(req.query):null;
+    let data=await readUser(id,...collections);
     if(Object.values(data.activeExams[id]||{}).some(p=>mockExpired(p,Date.now()))){
       await db.transact(d=>{const now=Date.now();for(const p of Object.values(d.activeExams[id]||{}))if(mockExpired(p,now))finishMock(d,id,p,now);});
-      data=await readUser(id,"quizHistory","bookmarks","activeExams","wrongQuestions");
+      data=await readUser(id,...collections);
     }
-    res.json({history:Object.values(data.quizHistory[id]||{}),bookmarks:Object.values(data.bookmarks[id]||{}),activeExams:Object.values(data.activeExams[id]||{}).map(({answerKey,...p})=>p),wrongQuestions:Object.values(data.wrongQuestions[id]||{})});
+    const activeExams=()=>Object.values(data.activeExams[id]||{}).map(({answerKey,...p})=>p);
+    if(view==="active")return res.json({activeExams:activeExams()});
+    const history=Object.values(data.quizHistory[id]||{});
+    if(paging){
+      const rows=history.map(historySummary).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0)||String(a.attemptId).localeCompare(String(b.attemptId)));
+      const snapshot=fingerprint(rows);
+      if(req.query.snapshot!==undefined&&req.query.snapshot!==snapshot)return fail(res,409,"History changed. Refresh and try again.");
+      const {offset,limit}=paging;
+      return res.json({history:rows.slice(offset,offset+limit),historyPage:{...pageInfo(rows.length,offset,limit),snapshot},...(offset===0?{activeExams:activeExams()}: {})});
+    }
+    res.json({history,bookmarks:Object.values(data.bookmarks[id]||{}),activeExams:activeExams(),wrongQuestions:Object.values(data.wrongQuestions[id]||{})});
   });
   router.get("/revision",async(req,res)=>{
     const data=await readUser(req.student.id,"revision"),now=Date.now();
@@ -202,21 +217,23 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   });
   router.get("/wrong-questions",async(req,res)=>{
     const data=await readUser(req.student.id,"wrongQuestions");
-    const records=Object.values(data.wrongQuestions[req.student.id]||{}).sort((a,b)=>b.lastWrongAt-a.lastWrongAt);
-    const offset=Math.max(0,Number.parseInt(req.query.offset,10)||0);
-    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+    const records=Object.values(data.wrongQuestions[req.student.id]||{}).sort((a,b)=>b.lastWrongAt-a.lastWrongAt||String(a.questionId).localeCompare(String(b.questionId)));
+    const {offset,limit}=pageParams(req.query);
+    const snapshot=fingerprint(records);
+    if(req.query.snapshot!==undefined&&req.query.snapshot!==snapshot)return fail(res,409,"Saved questions changed. Refresh and try again.");
     const page=records.slice(offset,offset+limit);
     const questions=lookupQuestions&&page.length?await lookupQuestions(page.map(r=>r.questionId)):page.map(()=>null);
-    res.json({total:records.length,items:page.map((record,i)=>({...record,question:questions[i]||null}))});
+    res.json({...pageInfo(records.length,offset,limit),snapshot,items:page.map((record,i)=>({...record,question:questions[i]||null}))});
   });
   router.get("/bookmarks",async(req,res)=>{
     const data=await readUser(req.student.id,"bookmarks");
-    const records=Object.values(data.bookmarks[req.student.id]||{}).sort((a,b)=>b.savedAt-a.savedAt);
-    const offset=Math.max(0,Number.parseInt(req.query.offset,10)||0);
-    const limit=Math.min(100,Math.max(1,Number.parseInt(req.query.limit,10)||50));
+    const records=Object.values(data.bookmarks[req.student.id]||{}).sort((a,b)=>b.savedAt-a.savedAt||String(a.questionId).localeCompare(String(b.questionId)));
+    const {offset,limit}=pageParams(req.query);
+    const snapshot=fingerprint(records);
+    if(req.query.snapshot!==undefined&&req.query.snapshot!==snapshot)return fail(res,409,"Saved questions changed. Refresh and try again.");
     const page=records.slice(offset,offset+limit);
     const questions=lookupQuestions&&page.length?await lookupQuestions(page.map(r=>r.questionId)):page.map(()=>null);
-    res.json({total:records.length,items:page.map((r,i)=>({...r,question:questions[i]||null}))});
+    res.json({...pageInfo(records.length,offset,limit),snapshot,items:page.map((r,i)=>({...r,question:questions[i]||null}))});
   });
   router.post("/saved-practice",async(req,res)=>{
     const {source,questionIds}=req.body||{};
