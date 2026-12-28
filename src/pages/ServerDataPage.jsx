@@ -1,3 +1,4 @@
+import {compareTopicNames} from "../utils/topicOrdering";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -155,7 +156,7 @@ function ServerDataPage() {
   const keys = folderKeys(tree);
   const allOpen = keys.length > 0 && keys.every(key => opened.has(key));
   const renderTree = (node, prefix = []) => <>
-    {[...node.children].sort(([a],[b]) => a === "Other Question Banks" ? 1 : b === "Other Question Banks" ? -1 : a.localeCompare(b)).map(([name, child]) => {
+    {[...node.children].sort(([a],[b]) => compareTopicNames(a,b,prefix)).map(([name, child]) => {
       const parts = [...prefix, name];
       const key = JSON.stringify(parts);
       const expanded = opened.has(key) || isSearching;
@@ -173,7 +174,7 @@ function ServerDataPage() {
         </div>
       </div>;
     })}
-    {[...node.files].sort((a,b) => titleOf(a).localeCompare(titleOf(b))).map(file => (
+    {[...node.files].sort((a,b) => compareTopicNames(titleOf(a),titleOf(b),prefix)).map(file => (
       <label key={file.filename} className={`vn-topic-file${selectedNames.includes(file.filename) ? " vn-file-selected" : ""}`}>
         <DashboardIcon name="file" className="vn-file-icon" />
         <span className="vn-file-title"><strong>{titleOf(file)}</strong><small>{file.imageCount ? file.imageCount + " images" : ""}</small></span>
