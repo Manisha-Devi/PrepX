@@ -1,3 +1,4 @@
+import {compareTopicNames} from "../utils/topicOrdering";
 import ExamNameField from "../components/ExamNameField";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
@@ -34,7 +35,6 @@ const buildTree=files=>{
  return root;
 };
 const folderKeys=(node,prefix=[])=>[...node.children].flatMap(([name,child])=>{const parts=[...prefix,name];return [JSON.stringify(parts),...folderKeys(child,parts)];});
-const sortFolders=([a],[b])=>a==="Other Question Banks"?1:b==="Other Question Banks"?-1:a.localeCompare(b);
 const count=files=>files.reduce((n,f)=>n+(Number(f.questionCount)||0),0);
 function adjustSectionMinutes(previous,activeFiles,duration,filename,delta){
  if(!activeFiles.some(f=>f.filename===filename)||![1,-1].includes(delta))return previous;
@@ -123,14 +123,14 @@ export default function MockTestSetup(){
  const tree=buildTree(visible),keys=folderKeys(tree),isSearching=terms.length>0;
  const allOpen=keys.length>0&&keys.every(k=>opened.has(k));
  const renderTree=(node,prefix=[]) => <>
-  {[...node.children].sort(sortFolders).map(([name,child])=>{
+  {[...node.children].sort(([a],[b])=>compareTopicNames(a,b,prefix)).map(([name,child])=>{
    const parts=[...prefix,name],key=JSON.stringify(parts),expanded=isSearching||opened.has(key);
    return <div className={"vn-home-subject "+(expanded?"expanded":"")} key={key}>
     <button type="button" className="vn-home-folder-button" aria-expanded={expanded} onClick={()=>setOpened(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}><StudentIcon name={expanded?"folderOpen":"folder"} size={23}/><b>{name}</b><small className="vn-home-folder-count" title="Total MCQs">{child.total.toLocaleString("en-IN")}</small><StudentIcon name="arrow" size={17}/></button>
     <div className={"vn-home-branch "+(expanded?"open":"")} inert={!expanded} aria-hidden={!expanded}><div className="vn-home-clip"><div className="vn-home-children">{renderTree(child,parts)}</div></div></div>
    </div>;
   })}
-  {[...node.files].sort((a,b)=>title(a).localeCompare(title(b))).map(f=><label key={f.filename} className={"vn-home-topic "+(selected.includes(f.filename)?"selected":"")}><StudentIcon name="file" size={19}/><span><b>{title(f)}</b>{f.imageCount>0&&<small>{f.imageCount} images</small>}</span><small className="vn-home-file-count" title="Total MCQs">{f.questionCount}</small><input type="checkbox" aria-label={"Select "+title(f)} checked={selected.includes(f.filename)} onChange={()=>toggle(f.filename)}/></label>)}
+  {[...node.files].sort((a,b)=>compareTopicNames(title(a),title(b),prefix)).map(f=><label key={f.filename} className={"vn-home-topic "+(selected.includes(f.filename)?"selected":"")}><StudentIcon name="file" size={19}/><span><b>{title(f)}</b>{f.imageCount>0&&<small>{f.imageCount} images</small>}</span><small className="vn-home-file-count" title="Total MCQs">{f.questionCount}</small><input type="checkbox" aria-label={"Select "+title(f)} checked={selected.includes(f.filename)} onChange={()=>toggle(f.filename)}/></label>)}
  </>;
  const chosen=available.filter(f=>selected.includes(f.filename));
  const toggle=id=>{
