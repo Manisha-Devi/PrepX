@@ -148,3 +148,23 @@ test("new bank metadata has permanent ID and default exams", async () => {
     assert.notEqual(next.files.find(f=>f.filename==="Other").metadata.id,meta.id);
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
+
+test("independent question shuffle preserves each selected section and source order when disabled",async()=>{
+ const {root,assetDirectory,service}=await createFixture();
+ try{
+  const left=[makeQuestion("L1",0),makeQuestion("L2",2),makeQuestion("L3",1)];
+  const right=[makeQuestion("R1",1),makeQuestion("R2",0)];
+  await fs.writeFile(path.join(assetDirectory,"Left.json"),JSON.stringify(left));
+  await fs.writeFile(path.join(assetDirectory,"Right.json"),JSON.stringify(right));
+  const files=[{filename:"Left",mode:"difficulty",counts:{0:1,1:1,2:1}},{filename:"Right",mode:"range",startIndex:1,endIndex:2}];
+  const select=flag=>service.selectQuestions(files.map(f=>({...f,shuffleQuestions:flag})));
+  const off=await select(false),on=await select(true);
+  assert.deepEqual(off.questions.map(q=>q.id),["L1","L2","L3","R1","R2"]);
+  assert.deepEqual(on.questions.map(q=>q.section),["Left","Left","Left","Right","Right"]);
+  assert.notDeepEqual(on.questions.slice(0,3).map(q=>q.id),["L1","L2","L3"]);
+  assert.notDeepEqual(on.questions.slice(3).map(q=>q.id),["R1","R2"]);
+  assert.deepEqual(on.questions.map(q=>q.id).sort(),off.questions.map(q=>q.id).sort());
+  assert.ok(on.questions.every(q=>q.answer===0&&q.options[0]==="A"));
+  await assert.rejects(service.selectQuestions([{...files[1],shuffleQuestions:"true"}]),/Invalid question shuffle setting/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});

@@ -79,6 +79,7 @@ export function validateSelection(maxQuestions = 10000) {
     if (files.length > 100) return res.status(400).json({error:"Select no more than 100 files."});
     for (const file of files) {
       if (!isRecord(file) || typeof file.filename !== "string") return res.status(400).json({error:"Invalid file selection."});
+      if(file.shuffleQuestions!==undefined&&typeof file.shuffleQuestions!=="boolean")return res.status(400).json({error:"Invalid question shuffle setting."});
       if (file.mode === "range") {
         if (!Number.isSafeInteger(file.startIndex) || !Number.isSafeInteger(file.endIndex) || file.startIndex < 1 || file.endIndex < file.startIndex) return res.status(400).json({error:"Invalid question range."});
         total += file.endIndex-file.startIndex+1;

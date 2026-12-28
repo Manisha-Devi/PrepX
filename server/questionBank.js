@@ -456,6 +456,8 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
       }
 
       let sectionQuestions = [];
+      if(selection.shuffleQuestions!==undefined&&typeof selection.shuffleQuestions!=="boolean")throw badRequest("Invalid question shuffle setting.");
+      const shuffleQuestions=selection.shuffleQuestions??(selection.mode==="difficulty");
 
       if (selection.mode === "range") {
         const { startIndex, endIndex } = selection;
@@ -496,11 +498,19 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
           }
         }
 
-        sectionQuestions = shuffle(sectionQuestions);
       } else {
         throw badRequest(`The selection mode for "${filename}" is invalid.`);
       }
 
+      if(selection.mode==="difficulty"){
+        const picked=new Set(sectionQuestions);
+        sectionQuestions=bankFile.questions.filter(q=>picked.has(q));
+      }
+      if(shuffleQuestions){
+        const reordered=shuffle(sectionQuestions);
+        if(selection.shuffleQuestions===true&&reordered.length>1&&reordered.every((q,i)=>q===sectionQuestions[i]))reordered.push(reordered.shift());
+        sectionQuestions=reordered;
+      }
       const sectionQuestionsWithName=sectionQuestions.map(question=>({...structuredClone(question),section:filename}));
       selectedQuestions.push(...sectionQuestionsWithName);
 

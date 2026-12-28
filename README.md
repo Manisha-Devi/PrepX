@@ -79,3 +79,9 @@ Public email subjects and authentication realm labels use `server/brand.js`. The
 
 ### Aspirant terminology migration
 New configuration uses `ASPIRANT_DB_DIR`, `ASPIRANT_AUTO_BACKUP`, `ASPIRANT_MAIL_API_KEY`, `ASPIRANT_MAIL_FROM` and `ASPIRANT_APP_URL`. Existing `STUDENT_*` variables are backward-compatible aliases; conflicting values fail closed. New databases use `aspirants.json`; an existing `students.json` continues in place, with its original marker and all records intact. New backup files use `aspirants`; legacy encrypted `students` archives remain restorable. Account API URLs under `/api/auth/*` and database collections are unchanged. No live database file is renamed automatically.
+
+### PrepX frontend domain (Voroa)
+Set the deployment environment variable `CORS_ORIGINS=https://prepx.vidyaneer.com` (exact HTTPS origin, no trailing slash). During a planned migration only, add the actual old frontend origin separated by a comma, then remove it when no longer needed. Set `ASPIRANT_APP_URL=https://prepx.vidyaneer.com` for new verification/password-reset links; on legacy backend releases use `STUDENT_APP_URL` instead, or keep both values identical during migration. The API host remains `https://vidyaneer.onvoroa.com`. Never use a wildcard. The allowlist is deployment configuration; editing this README does not update Voroa.
+
+### Independent question and option shuffling
+In `POST /api/question-bank/select`, each file selection can include a boolean `shuffleQuestions`. False retains source order for the selected subset, true reorders within that file only. Difficulty-based selection still samples the requested counts without replacement. If omitted, legacy selection behavior is preserved. Option shuffling is handled separately by the frontend with canonical answer mappings. Practice and mock configuration accept optional shuffle flags; legacy stored attempts are unchanged. Deploy the new backend before the new frontend.

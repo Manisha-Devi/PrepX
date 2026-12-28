@@ -329,7 +329,8 @@ function resumeMockClock(p,now){
   };
   const publicMock=p=>{const {answerKey,...rest}=p;return rest;};
   router.post("/mock-start",async(req,res)=>{
-    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf,examName}=req.body||{};
+    const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf,examName,shuffleQuestions,shuffleAnswerOptions}=req.body||{};
+    if([shuffleQuestions,shuffleAnswerOptions].some(v=>v!==undefined&&typeof v!=="boolean"))return fail(res,400,"Invalid shuffle settings.");
     if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
     if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(!Array.isArray(questionIds)||!questionIds.length||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId)||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!Number.isInteger(duration)||duration<1||duration>300||!Number.isFinite(marks)||marks<=0||marks*questionIds.length<.5-1e-9||marks*questionIds.length>2000+1e-9||!Number.isFinite(penalty)||penalty<0||penalty>10||typeof pattern!=="string"||pattern.length>100||typeof review!=="boolean")return fail(res,400,"Invalid mock configuration.");
@@ -348,7 +349,7 @@ function resumeMockClock(p,now){
       if(Object.keys(records).length>=50)return null;
       const attemptId=randomUUID(),quizId=quizRoot(data,id,retakeOf,attemptId,questionIds,"mock");
       if(!quizId)return null;
-      const mock={pattern,duration,marks,penalty,review,windows,...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
+      const mock={pattern,duration,marks,penalty,review,windows,...(shuffleQuestions===undefined?{}:{shuffleQuestions}),...(shuffleAnswerOptions===undefined?{}:{shuffleAnswerOptions}),...(windows&&sectionTiming==="switchable"?{sectionClock:{active:0,remainingMs:windows.map(w=>(w.to-w.from)*60000),since:now}}:{})};
       return records[attemptId]={attemptId,quizId,mode:"mock",examName:data.quizHistory[id]?.[retakeOf]?.examName||examName,questionIds,optionOrders,questionMeta:questions.map(q=>({subject:q.subject||q.section,topic:q.topic,level:q.level})),answerKey:questions.map((q,i)=>optionOrders[i].indexOf(q.answer)),answers:questionIds.map(()=>null),reviewFlags:questionIds.map(()=>false),currentIndex:0,version:0,startedAt:now,deadline:now+duration*60000,updatedAt:now,mock};
     });
     if(!progress)return fail(res,409,"Attempt limit reached.");
@@ -468,7 +469,8 @@ function resumeMockClock(p,now){
     if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
     if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
     if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
-    const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions}:null;
+    if(quizSettings?.shuffleQuestions!==undefined&&typeof quizSettings.shuffleQuestions!=="boolean")return fail(res,400,"Invalid question shuffle setting.");
+    const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions,...(quizSettings.shuffleQuestions===undefined?{}:{shuffleQuestions:quizSettings.shuffleQuestions})}:null;
     if(!validId(attemptId)||!Array.isArray(questionIds)||questionIds.length<1||questionIds.length>500||!questionIds.every(validQuestionId)||new Set(questionIds).size!==questionIds.length||!Array.isArray(answers)||answers.length!==questionIds.length||!answers.every(a=>a===null||(Number.isInteger(a)&&a>=0&&a<20))||!Number.isInteger(currentIndex)||currentIndex<0||currentIndex>=questionIds.length||!Number.isSafeInteger(version)||version<0) return fail(res,400,"Invalid practice progress.");
     if(hiddenOptions!==undefined&&(!Array.isArray(hiddenOptions)||hiddenOptions.length!==questionIds.length||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!hiddenOptions.every((v,i)=>v===null||(Array.isArray(v)&&Array.isArray(optionOrders[i])&&v.length>0&&v.length<optionOrders[i].length&&new Set(v).size===v.length&&v.every(n=>Number.isInteger(n)&&n>=0&&n<optionOrders[i].length)))))return fail(res,400,"Invalid hidden options.");
     if([reviewFlags,fiftyFiftyFlags].some(flags=>flags!==undefined&&(!Array.isArray(flags)||flags.length!==questionIds.length||!flags.every(v=>typeof v==="boolean"))))return fail(res,400,"Invalid practice flags.");
