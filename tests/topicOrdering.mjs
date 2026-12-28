@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {compareTopicNames} from "../src/utils/topicOrdering.js";
+const sort=(names,prefix=[])=>[...names].sort((a,b)=>compareTopicNames(a,b,prefix));
+const months=["january","february","march","april","may","june","july","august","september","october","november","december"];
+assert.deepEqual(sort(["General Knowledge","Other Question Banks","Current Affairs","Computer Science"]),["Current Affairs","Computer Science","General Knowledge","Other Question Banks"]);
+assert.deepEqual(sort(["April","February","January","March"],["Current Affairs","Jammu & Kashmir","2026"]),["January","February","March","April"]);
+assert.deepEqual(sort([...months].reverse(),["Current Affairs","2026"]),months);
+assert.deepEqual(sort(["DEC 2026","JAN 2027","FEB 2026","JAN 2026"],["Current Affairs"]),["JAN 2026","FEB 2026","DEC 2026","JAN 2027"]);
+assert.deepEqual(sort(["March","April"],["General Knowledge"]),["April","March"]);
+assert.equal(compareTopicNames("Other Question Banks","Other Question Banks"),0);
+assert.deepEqual(sort(["2027","2025","2026"],["Current Affairs"]),["2025","2026","2027"]);
+console.log("Topic ordering regression passed");
