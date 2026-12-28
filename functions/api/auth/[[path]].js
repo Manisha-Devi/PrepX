@@ -33,5 +33,5 @@ export async function onRequest({request,env}){
   const requestId=response.headers.get("X-Request-ID");
   if(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId||""))out.set("X-Request-ID",requestId);
   return new Response(response.body,{status:response.status,headers:out});
- }catch(error){return error?.name==="TimeoutError"||error?.name==="AbortError"?fail(504,"Student service timed out. Check saved progress before retrying."):fail(502,"Student service unavailable.");}
+ }catch(error){return error?.name==="TimeoutError"||error?.name==="AbortError"?fail(504,"Aspirant service timed out. Check saved progress before retrying."):fail(502,"Aspirant service unavailable.");}
 }

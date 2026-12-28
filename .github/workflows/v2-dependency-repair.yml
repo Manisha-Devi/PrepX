@@ -52,7 +52,7 @@ jobs:
           node --input-type=module -e 'import katex from "katex";import assert from "node:assert/strict";const rendered=katex.renderToString("x^2+1",{trust:false,throwOnError:true});assert.ok(rendered.includes("katex"));'
           npm ls katex react-router react-router-dom
       - run: npm run build
-      - run: node --test tests/indexedDBMigration.test.mjs tests/studentRecovery.test.mjs
+      - run: node --test tests/indexedDBMigration.test.mjs tests/aspirantRecovery.test.mjs
       - run: npm install --no-save --package-lock=false --legacy-peer-deps playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Browser regression
@@ -60,7 +60,7 @@ jobs:
           npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/vn-preview.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for n in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
-          node tests/studentVisualSmoke.mjs
+          node tests/aspirantVisualSmoke.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: tested-dependency-repair

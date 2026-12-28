@@ -1,18 +1,18 @@
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
-import StudentIcon from "../components/StudentIcon";
-import {StudentHeader} from "../components/StudentNavigation";
+import AspirantIcon from "../components/AspirantIcon";
+import {AspirantHeader} from "../components/AspirantNavigation";
 import React,{useEffect,useState} from "react";
 import {Link,Navigate,useNavigate} from "react-router-dom";
-import {studentToken,studyRequest,loadSavedQuestions} from "../services/studentStudyApi";
+import {aspirantToken,studyRequest,loadSavedQuestions} from "../services/aspirantStudyApi";
 import dataManager from "../utils/dataManager";
-import {sessionFingerprint} from "../services/studentStudyApi";
-import "./StudentAccount.css";
-import "./StudentDashboard.css";
+import {sessionFingerprint} from "../services/aspirantStudyApi";
+import "./AspirantAccount.css";
+import "./AspirantDashboard.css";
 import "./WrongQuestionsPage.css";
 
 export default function WrongQuestionsPage(){
  const [items,setItems]=useState([]),[total,setTotal]=useState(0),[busy,setBusy]=useState(true),[error,setError]=useState(""),[search,setSearch]=useState(""),[level,setLevel]=useState("all"),[dark,setDark]=useState(false),[selected,setSelected]=useState([]);
- const token=studentToken();
+ const token=aspirantToken();
  const navigate=useNavigate();
  const [starting,setStarting]=useState(false),[refresh,setRefresh]=useState(0),[loadFailed,setLoadFailed]=useState(false);
  useEffect(()=>{
@@ -40,21 +40,21 @@ export default function WrongQuestionsPage(){
   try{
    const fingerprint=await sessionFingerprint(token);
    const recovered=await studyRequest("saved-practice",{source:"wrongQuestions",questionIds},token);
-   if(!fingerprint||studentToken()!==token)throw new Error("Student session changed");
+   if(!fingerprint||aspirantToken()!==token)throw new Error("Aspirant session changed");
    const questions=recovered.questions;
    if(!Array.isArray(questions)||questions.length!==questionIds.length)throw new Error("Incomplete question response");
    for(const [key,value] of [["practiceMode",true],["retryMode",false],["enableDrawing",false],["quizTime",questions.length]]){
     if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save practice settings");
    }
-   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint}))throw new Error("Could not save practice quiz");
+   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice quiz");
    navigate("/exam");
   }catch(e){window.alert(e.message);}finally{setStarting(false);}
  };
  const allSelected=filtered.length>0&&filtered.every(r=>selected.includes(r.questionId));
  return <main className={"vn-account vn-wrong "+(dark?"vn-dark":"")}>
- <StudentHeader title="Wrong Questions" icon="wrong" dark={dark} onTheme={()=>setDark(v=>!v)}/>
+ <AspirantHeader title="Wrong Questions" icon="wrong" dark={dark} onTheme={()=>setDark(v=>!v)}/>
  <section className="vn-panel">
- <div className="vn-wrong-stats">{[[total,"Total Wrong","red"],[Math.max(0,total-mastered),"To Practice","orange"],[mastered,"Mastered","green"]].map(([n,label,color])=><div key={label} className={color}><strong>{n}</strong><StudentIcon name={label==="Saved"?"bookmark":label==="Subjects"?"book":label==="Topics"?"grid":label==="Mastered"?"target":label==="To Practice"?"play":"wrong"}/><small>{label}</small></div>)}</div>
+ <div className="vn-wrong-stats">{[[total,"Total Wrong","red"],[Math.max(0,total-mastered),"To Practice","orange"],[mastered,"Mastered","green"]].map(([n,label,color])=><div key={label} className={color}><strong>{n}</strong><AspirantIcon name={label==="Saved"?"bookmark":label==="Subjects"?"book":label==="Topics"?"grid":label==="Mastered"?"target":label==="To Practice"?"play":"wrong"}/><small>{label}</small></div>)}</div>
  <label>Search questions<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Subject, topic or question"/></label>
  <div className="vn-wrong-filters">{[["all","All"],["0","Easy"],["1","Medium"],["2","Hard"]].map(([v,label])=><button key={v} aria-pressed={level===v} onClick={()=>setLevel(v)}>{label}</button>)}</div>
  {busy?<LoadingState label="Loading wrong questions…"/>:loadFailed?<ErrorState message={error} onRetry={()=>setRefresh(n=>n+1)}/>:<>{error&&<ErrorState message={error}/>} 

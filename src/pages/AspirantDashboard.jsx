@@ -1,0 +1,26 @@
+import {brand} from "../brand";
+import BrandMark from "../components/BrandMark";
+import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
+import React,{useEffect,useState} from "react";
+import {Link,useNavigate} from "react-router-dom";
+import {loadStudy,aspirantToken,studyRequest,groupCompletedQuizzes} from "../services/aspirantStudyApi";
+import "./AspirantDashboard.css";
+import AspirantIcon from "../components/AspirantIcon";
+import SubjectPerformance from "../components/SubjectPerformance";
+const dayKey=t=>new Date(t).toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});
+export default function AspirantDashboard(){
+ const navigate=useNavigate(),[data,setData]=useState(null),[user,setUser]=useState(null),[error,setError]=useState(""),[dark,setDark]=useState(false);
+ const [refresh,setRefresh]=useState(0),[loadFailed,setLoadFailed]=useState(false);
+ useEffect(()=>{let active=true;setError("");setLoadFailed(false);if(!aspirantToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy("summary"),studyRequest("me"),studyRequest("settings")]).then(([d,u,s])=>{if(active){setData(d);setUser(u.user);setDark(!!s.settings.dark);}}).catch(e=>{if(active){setLoadFailed(true);setError(e.message);}});return()=>{active=false;};},[navigate,refresh]);
+ const history=data?.history||[],completedCount=groupCompletedQuizzes(history).length,verified=history.filter(r=>r.scoreVerified),correct=verified.reduce((s,r)=>s+r.correct,0),attempted=verified.reduce((s,r)=>s+r.correct+r.wrong,0);
+ const days=new Set(history.map(r=>dayKey(r.completedAt)));let streak=0,now=Date.now();if(!days.has(dayKey(now)))now-=86400000;while(days.has(dayKey(now-streak*86400000)))streak++;
+ const tools=[["Quiz History","Review completed quizzes","/history","lavender","history"],["Wrong Questions","Improve weak answers","/wrong-questions","red","wrong"],["Bookmarks","Saved questions","/bookmarks","blue","bookmark"],["Detailed Analysis","Performance insights","/analytics","lavender","chart"]];
+ const toggleTheme=()=>{const next=!dark;setDark(next);studyRequest("settings",{dark:next}).catch(e=>setError(e.message));};
+ return <main className={"sd sd-dashboard "+(dark?"sd-dark":"")}><header className="sd-header"><Link className="sd-brand" to="/dashboard"><BrandMark size={27}/><span>{brand.name}<small>{brand.tagline}</small></span></Link><div className="sd-header-actions"><span title={data?"Cloud loaded":"Cloud not loaded"} className="sd-icon-btn"><AspirantIcon name="cloud"/></span><button className="sd-icon-btn" aria-label="Toggle theme" onClick={toggleTheme}><AspirantIcon name={dark?"sun":"moon"}/></button><Link className="sd-icon-btn" aria-label="Profile" to="/profile"><AspirantIcon name="user"/></Link></div></header>
+ <section className="sd-body"><h2>My Preparation</h2><p className="sd-muted">{user?"Welcome, "+user.name:"Aspirant Dashboard"} {data?" · Cloud synced":error?" · Connection issue":" · Loading…"}</p>{error&&<ErrorState message={error} onRetry={loadFailed?()=>setRefresh(n=>n+1):undefined}/>}
+ <div className="sd-grid sd-stats">{[[completedCount,"Completed","lavender","test"],[history.reduce((s,r)=>s+(r.answered||0),0),"Attempted","blue","book"],[attempted?Math.round(correct/attempted*100)+"%":"—","Accuracy","green","target"],[streak,"Day Streak","orange","flame"]].map(([v,l,c,i])=><div key={l} className={"sd-tile "+c}><strong>{data?v:loadFailed?"—":<span className="vn-stat-skeleton" aria-hidden="true"/>}</strong><AspirantIcon name={i} size={23}/><span>{l}</span></div>)}</div>
+ {data?.submissionRecoveryError&&<p className="sd-error" role="alert">{data.pendingSubmissions?data.pendingSubmissions+" completed quiz(es) awaiting sync. ":""}{data.submissionRecoveryError} <Link to="/history">Retry in Quiz History</Link></p>}
+ <Link className="sd-resume" to="/history"><AspirantIcon name="history" size={30}/><div><b>Completed Quizzes</b><small>{data?completedCount+" completed · View results":"Loading history…"}</small></div><AspirantIcon name="arrow"/></Link>
+ <h3>Study Tools</h3><div className="sd-grid sd-tools">{tools.map(([title,sub,url,c,i])=><Link key={title} className={"sd-tool "+c} to={url}><span className="sd-tool-icons"><AspirantIcon name={i} size={25}/><AspirantIcon name="arrow" size={17}/></span><b>{title}</b><small>{sub}</small></Link>)}</div>
+ <h3>Performance · Last 7 days</h3>{!data&&!loadFailed?<LoadingState label="Loading your performance…" rows={2}/>:<div className="sd-trend">{Array.from({length:7},(_,i)=>{const date=Date.now()-(6-i)*86400000;const rows=verified.filter(r=>dayKey(r.completedAt)===dayKey(date));const n=rows.reduce((s,r)=>s+r.correct+r.wrong,0),v=n?Math.round(rows.reduce((s,r)=>s+r.correct,0)/n*100):0;return <div key={i}><small>{n?v+"%":"—"}</small><div className="sd-track"><div style={{height:v+"%"}}/></div><small>{new Date(date).toLocaleDateString("en-IN",{weekday:"short",timeZone:"Asia/Kolkata"})}</small></div>;})}</div>}{data&&<SubjectPerformance history={history}/>}<Link className="sd-primary" to="/"><AspirantIcon name="plus"/> Create New Quiz <AspirantIcon name="arrow"/></Link></section></main>;
+}

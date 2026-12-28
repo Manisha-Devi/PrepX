@@ -34,4 +34,4 @@ const paths={
  arrowLeft:<path d="M19 12H5m7-7-7 7 7 7"/>,
  arrowRight:<path d="M5 12h14m-7-7 7 7-7 7"/>,
 };
-export default function StudentIcon({name,size=22,className=""}){return <svg className={"vn-icon "+className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]||paths.book}</svg>}
+export default function AspirantIcon({name,size=22,className=""}){return <svg className={"vn-icon "+className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]||paths.book}</svg>}

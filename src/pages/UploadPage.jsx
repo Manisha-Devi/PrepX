@@ -1,4 +1,4 @@
-import {revokeStoredStudentSession} from "../services/studentStudyApi";
+import {revokeStoredAspirantSession} from "../services/aspirantStudyApi";
 import { parseLocalQuizBank } from "../utils/localQuizBank.js";
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
@@ -386,7 +386,7 @@ function UploadPage() {
   const clearAllData = async () => {
     try {
       // Clear localStorage
-      await revokeStoredStudentSession().catch(()=>{});
+      await revokeStoredAspirantSession().catch(()=>{});
       localStorage.clear();
 
       // Clear IndexedDB

@@ -1,3 +1,4 @@
+import {isPendingAspirantRecord} from "./aspirantMigration.js";
 import { openDb, storeData, getData, deleteData, commitQuizRecords, acknowledgePracticeRecord, commitLocalSubmission } from './indexedDB';
 
 class DataManager {
@@ -222,7 +223,7 @@ class DataManager {
             const cursor=cursorRequest.result;
             if(!cursor)return;
             const key=String(cursor.primaryKey);
-            if(!key.startsWith('studentPending:')&&!key.startsWith('studentSubmission:'))cursor.delete();
+            if(!isPendingAspirantRecord(key))cursor.delete();
             cursor.continue();
           };
         }
@@ -268,6 +269,7 @@ class DataManager {
   async initializeApp() {
     try {
       console.log('Initializing IndexedDB-only application...');
+      await this.dbPromise; // A failed migration must not silently enter the exam interface.
 
       // Set default settings if they don't exist
       const defaultSettings = {

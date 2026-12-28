@@ -1,14 +1,14 @@
 import React,{useEffect,useState} from "react";
-import {studentToken,studyRequest,sessionFingerprint} from "../services/studentStudyApi";
+import {aspirantToken,studyRequest,sessionFingerprint} from "../services/aspirantStudyApi";
 import dataManager from "../utils/dataManager";
-export default function StudentBookmark({questionId,iconOnly=false}){
- const token=studentToken();
+export default function AspirantBookmark({questionId,iconOnly=false}){
+ const token=aspirantToken();
  const [state,setState]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
  useEffect(()=>{
   let active=true;setState(null);setError("");
   if(token&&questionId)(async()=>{
    const meta=await dataManager.getExamData("examMeta");
-   if(!meta?.studentAttemptId||meta.studentSession!==await sessionFingerprint(token))return;
+   if(!meta?.aspirantAttemptId||meta.aspirantSession!==await sessionFingerprint(token))return;
    const data=await studyRequest("study",undefined,token);
    if(active)setState({id:questionId,token,saved:data.bookmarks.some(b=>b.questionId===questionId)});
   })().catch(()=>{if(active)setError("Bookmark unavailable");});

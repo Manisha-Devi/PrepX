@@ -2,7 +2,7 @@ import ExamNameField from "../components/ExamNameField";
 import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { studentToken, studyRequest, sessionFingerprint } from '../services/studentStudyApi';
+import { aspirantToken, studyRequest, sessionFingerprint } from '../services/aspirantStudyApi';
 import { getAllImagesForJSONFile } from '../utils/indexedDB';
 import dataManager from '../utils/dataManager';
 import { shuffleAnswerOptions } from '../utils/shuffleAnswerOptions';
@@ -51,9 +51,9 @@ function SectionSetupPage() {
   const [sectionShuffleSettings, setSectionShuffleSettings] = useState({});
   const navigate = useNavigate();
   const {search}=useLocation();
-  const requestedStudentSetup=new URLSearchParams(search).get("mode")==="student";
-  const studentSetup=requestedStudentSetup&&!!studentToken();
-  const setupOwner=studentSetup?studentToken():null;
+  const requestedAspirantSetup=new URLSearchParams(search).get("mode")==="aspirant";
+  const aspirantSetup=requestedAspirantSetup&&!!aspirantToken();
+  const setupOwner=aspirantSetup?aspirantToken():null;
 
   useEffect(() => {
     // Clear future pages data when entering Section Setup using dataManager
@@ -80,7 +80,7 @@ function SectionSetupPage() {
 
     const loadData = async () => {
       try {
-        if(requestedStudentSetup&&!studentToken()){navigate("/login",{replace:true});return;}
+        if(requestedAspirantSetup&&!aspirantToken()){navigate("/login",{replace:true});return;}
         await clearFutureData();
         console.log('Loading data in SectionSetupPage...');
 
@@ -91,7 +91,7 @@ function SectionSetupPage() {
         setIsDarkMode(settings.darkMode || false);
         setQuizTime(0); // Start each new setup at zero, not the previous exam duration.
         setPracticeMode(false);
-        if(studentSetup){try{const {settings:account}=await studyRequest("settings");setIsDarkMode(!!account.dark);}catch{/* Keep account practice default when settings cannot be loaded. */}}
+        if(aspirantSetup){try{const {settings:account}=await studyRequest("settings");setIsDarkMode(!!account.dark);}catch{/* Keep account practice default when settings cannot be loaded. */}}
         setEnableDrawing(false); // Always start unchecked
         setRetryMode(false); // Always start unchecked
 
@@ -272,7 +272,7 @@ function SectionSetupPage() {
   const handleStartExam = async () => {
     setIsStartingExam(true);
     try {
-      if(studentSetup&&studentToken()!==setupOwner)throw new Error('Student session changed. Return to Home and select topics again.');
+      if(aspirantSetup&&aspirantToken()!==setupOwner)throw new Error('Aspirant session changed. Return to Home and select topics again.');
       let selectedQuestions = [];
 
       if (isServerQuiz) {
@@ -345,13 +345,13 @@ function SectionSetupPage() {
       }
 
       const ids=selectedQuestions.map(q=>q.questionId);
-      if(studentSetup&&studentToken()!==setupOwner)throw new Error('Student session changed.');
-      if(studentSetup&&isServerQuiz){
+      if(aspirantSetup&&aspirantToken()!==setupOwner)throw new Error('Aspirant session changed.');
+      if(aspirantSetup&&isServerQuiz){
         if(ids.length>500)throw new Error('Account quizzes support up to 500 questions. Reduce your selection.');
         if(!ids.every(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,192}$/.test(id)&&id!=="prototype"&&!Object.hasOwn(Object.prototype,id)))throw new Error('The server returned invalid question IDs. Refresh the question bank or contact support.');
         if(new Set(ids).size!==ids.length)throw new Error('The server returned duplicate question IDs. Refresh the question bank or contact support.');
       }
-      if(requestedStudentSetup&&!studentToken())throw new Error("Please sign in again before starting an account quiz.");
+      if(requestedAspirantSetup&&!aspirantToken())throw new Error("Please sign in again before starting an account quiz.");
       const validQuizTime = Math.max(1, parseInt(quizTime) || 60);
       await dataManager.setUserSetting('quizTime', validQuizTime);
       await dataManager.setUserSetting('practiceMode', practiceMode);
@@ -361,11 +361,11 @@ function SectionSetupPage() {
       await dataManager.setUserSetting('shuffleAnswerOptions', shuffleOptions);
       const saved = await dataManager.setExamData('finalQuiz', shuffleOptions ? shuffleAnswerOptions(selectedQuestions) : selectedQuestions);
       if (!saved) throw new Error('Could not save the selected quiz in this browser.');
-      const session = studentSetup?setupOwner:null;
-      const eligible = studentSetup && session && studentToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
-      if(studentSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
+      const session = aspirantSetup?setupOwner:null;
+      const eligible = aspirantSetup && session && aspirantToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
+      if(aspirantSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
       if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize quiz state");
-      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(studentSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
+      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(aspirantSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
       navigate('/exam');
     } catch (error) {
       console.error('Could not start quiz:', error);
@@ -664,7 +664,7 @@ function SectionSetupPage() {
           </div>
 
           <div className="config-controls">
-            {studentSetup&&<ExamNameField value={examName} onChange={setExamName} mode={practiceMode?"Practice":"Exam"}/>}
+            {aspirantSetup&&<ExamNameField value={examName} onChange={setExamName} mode={practiceMode?"Practice":"Exam"}/>}
             <div className="config-item config-duration">
               <span className="config-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 6V2m0 12 3-3m4-6 2 2"/></svg></span>
               <label htmlFor="config-exam-duration" className="config-duration-label">Exam Duration</label>

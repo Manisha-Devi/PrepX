@@ -1,12 +1,17 @@
 import dataManager from "../utils/dataManager";
-const key="vidyaneer.student.session";
+const key="prepx.aspirant.session";
+const legacyKey="vidyaneer.student.session";
+function storedMarker(storage){
+ const current=storage.getItem(key);if(current)return current;
+ const previous=storage.getItem(legacyKey);if(previous){storage.setItem(key,previous);storage.removeItem(legacyKey);}return previous;
+}
 const markerPrefix="cookie:";
 const isMarker=value=>typeof value==="string"&&/^cookie:[a-f0-9]{64}$/.test(value);
-export function studentToken(){return sessionStorage.getItem(key)||localStorage.getItem(key);}
-export function clearStudentSession(){pendingReads.clear();sessionStorage.removeItem(key);localStorage.removeItem(key);}
+export function aspirantToken(){return storedMarker(sessionStorage)||storedMarker(localStorage);}
+export function clearAspirantSession(){pendingReads.clear();for(const storage of [sessionStorage,localStorage]){storage.removeItem(key);storage.removeItem(legacyKey);}}
 function storeMarker(id,remember){
  if(!/^[a-f0-9]{64}$/.test(id||""))throw new Error("Secure session response invalid.");
- clearStudentSession();(remember?localStorage:sessionStorage).setItem(key,markerPrefix+id);
+ clearAspirantSession();(remember?localStorage:sessionStorage).setItem(key,markerPrefix+id);
 }
 function cookieHeaders(owner){
  return {"Content-Type":"application/json","X-VN-Client":"cookie",...(isMarker(owner)?{"X-VN-Session":owner.slice(markerPrefix.length)}:{})};
@@ -15,7 +20,7 @@ const pendingReads=new Map();
 async function requestAuth(path,body,owner,legacyToken){
  const write=body!==undefined||path.startsWith("mock-resume/");
  if(write)pendingReads.clear();
- const share=!write&&isMarker(owner)&&studentToken()===owner&&!legacyToken;
+ const share=!write&&isMarker(owner)&&aspirantToken()===owner&&!legacyToken;
  const id=owner+"\n"+path;
  if(share&&pendingReads.has(id))return structuredClone(await pendingReads.get(id));
  const promise=fetchAuth(path,body,owner,legacyToken);
@@ -29,26 +34,26 @@ async function requestAuth(path,body,owner,legacyToken){
 async function fetchAuth(path,body,owner,legacyToken){
  const response=await fetch("/api/auth/"+path,{method:body===undefined?"GET":"POST",credentials:"same-origin",cache:"no-store",headers:{...cookieHeaders(owner),...(legacyToken?{Authorization:"Bearer "+legacyToken}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
  const isJson=response.headers.get("content-type")?.includes("application/json");
- if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Student service unavailable ("+response.status+")");error.status=response.status;const trace=response.headers.get("X-Request-ID");if(/^[a-f0-9-]{36}$/i.test(trace||""))error.requestId=trace;throw error;}
+ if(!response.ok){const detail=isJson?await response.json().catch(()=>null):null;const error=new Error(detail?.error||"Aspirant service unavailable ("+response.status+")");error.status=response.status;const trace=response.headers.get("X-Request-ID");if(/^[a-f0-9-]{36}$/i.test(trace||""))error.requestId=trace;throw error;}
  if(response.status===204)return null;
- if(!isJson)throw new Error("Secure student service unavailable. Check API proxy deployment.");
+ if(!isJson)throw new Error("Secure aspirant service unavailable. Check API proxy deployment.");
  return response.json();
 }
 export async function accountRequest(path,body,owner){
  if(owner&&!isMarker(owner))throw new Error("Secure session upgrade pending. Reopen the app when online.");
  const data=await requestAuth(path,body,owner);
- if(owner&&studentToken()!==owner)throw new Error("Student session changed");
+ if(owner&&aspirantToken()!==owner)throw new Error("Aspirant session changed");
  return data;
 }
-export async function startStudentSession(path,body){
+export async function startAspirantSession(path,body){
  const data=await requestAuth(path,body);
  if(!/^[a-f0-9]{64}$/.test(data?.sessionId||""))throw new Error("Secure session service unavailable. Check backend deployment.");
  // Confirm the cookie actually arrived; never store the bearer token.
  await requestAuth("me",undefined,markerPrefix+data.sessionId);
  storeMarker(data.sessionId,body.remember===true);return data;
 }
-export async function migrateStudentSession(){
- const owner=studentToken();
+export async function migrateAspirantSession(){
+ const owner=aspirantToken();
  if(!owner||isMarker(owner)||navigator.onLine===false)return;
  if(!/^[a-f0-9]{64}$/.test(owner))return;
  const fingerprint=await sessionFingerprint(owner),marker=markerPrefix+fingerprint;
@@ -62,24 +67,24 @@ export async function migrateStudentSession(){
    if(data.sessionId!==fingerprint)throw new Error("Session migration mismatch.");
    await requestAuth("me",undefined,marker);
   }
-  if(studentToken()===owner)storeMarker(fingerprint,remember);
- }catch(error){if(error.status===401&&studentToken()===owner)clearStudentSession();else console.warn("Secure session upgrade deferred");}
+  if(aspirantToken()===owner)storeMarker(fingerprint,remember);
+ }catch(error){if(error.status===401&&aspirantToken()===owner)clearAspirantSession();else console.warn("Secure session upgrade deferred");}
 }
-export async function revokeStoredStudentSession(){
- const owner=studentToken();
+export async function revokeStoredAspirantSession(){
+ const owner=aspirantToken();
  try{if(isMarker(owner))await requestAuth("logout",{},owner);}
- finally{clearStudentSession();}
+ finally{clearAspirantSession();}
 }
-export async function studyRequest(path,body,expectedToken=studentToken()){
- if(!expectedToken||studentToken()!==expectedToken) throw new Error("Student session changed");
+export async function studyRequest(path,body,expectedToken=aspirantToken()){
+ if(!expectedToken||aspirantToken()!==expectedToken) throw new Error("Aspirant session changed");
  if(!isMarker(expectedToken))throw new Error("Secure session upgrade pending. Reopen the app when online.");
  const data=await requestAuth(path,body,expectedToken);
- if(studentToken()!==expectedToken) throw new Error("Student session changed");
+ if(aspirantToken()!==expectedToken) throw new Error("Aspirant session changed");
  return data;
 }
 // Shared recovery runner for current session, never replay another user's queue.
 let recoveryLoad=null;
-export function recoverPending(owner=studentToken()){
+export function recoverPending(owner=aspirantToken()){
  if(recoveryLoad?.owner===owner)return recoveryLoad.promise;
  const promise=(async()=>{
   let pending=0,recoveryError="",synchronized=0;
@@ -92,27 +97,27 @@ export function recoverPending(owner=studentToken()){
      const req=db.transaction("examData","readonly").objectStore("examData").getAllKeys();
      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
     });}finally{db.close();}
-    const prefix="studentSubmission:"+fingerprint+":",progressPrefix="studentPending:"+fingerprint+":";
+    const prefix="aspirantSubmission:"+fingerprint+":",progressPrefix="aspirantPending:"+fingerprint+":";
     const submissions=keys.filter(k=>typeof k==="string"&&k.startsWith(prefix)).map(k=>k.slice(prefix.length));
     const progress=keys.filter(k=>typeof k==="string"&&k.startsWith(progressPrefix)).map(k=>k.slice(progressPrefix.length)).filter(id=>!submissions.includes(id));
     // A local answer may have committed immediately before the debounce/network save.
     // Reconstruct only the matching unfinished local attempt, without guessing the option order.
     const meta=await readRecord("examMeta"),state=await readRecord("examState"),quiz=await readRecord("finalQuiz");
-    if(meta?.studentSession===fingerprint&&meta.studentAttemptId&&!meta.localCompletedAt&&!meta.mock&&Array.isArray(quiz)&&quiz.length&&state&&!submissions.includes(meta.studentAttemptId)){
-     const id=meta.studentAttemptId;
+    if(meta?.aspirantSession===fingerprint&&meta.aspirantAttemptId&&!meta.localCompletedAt&&!meta.mock&&Array.isArray(quiz)&&quiz.length&&state&&!submissions.includes(meta.aspirantAttemptId)){
+     const id=meta.aspirantAttemptId;
      const snapshot={attemptId:id,...(meta.examName?{examName:meta.examName}:{}),...(meta.retakeOf?{retakeOf:meta.retakeOf}:{}),...(meta.quizSettings?{quizSettings:meta.quizSettings}:{}),questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),answers:quiz.map((_,i)=>Number.isInteger(state.answers?.[i])?state.answers[i]:null),currentIndex:state.current??0,reviewFlags:quiz.map((_,i)=>!!state.review?.[i]),fiftyFiftyFlags:quiz.map((_,i)=>!!state.fiftyFiftyUsed?.[i]),hiddenOptions:quiz.map((_,i)=>Array.isArray(state.fiftyFiftyUsed?.[i])?state.fiftyFiftyUsed[i]:null)};
      // Only stage when a journal exists or the current local state has unsynced edits.
      if(progress.includes(id)&&state.localDirty===true){
       await attemptLock(id,owner,async fp=>{
        const latest=await readRecord("examMeta"),latestState=await readRecord("examState");
-       if(latest?.studentAttemptId===id&&latest.studentSession===fp&&!latest.localCompletedAt&&equal(latestState,state)&&!await readRecord(submissionKey(fp,id)))await stageSnapshot(id,snapshot,meta.studentVersion||0,fp);
+       if(latest?.aspirantAttemptId===id&&latest.aspirantSession===fp&&!latest.localCompletedAt&&equal(latestState,state)&&!await readRecord(submissionKey(fp,id)))await stageSnapshot(id,snapshot,meta.aspirantVersion||0,fp);
       });
       if(!progress.includes(id))progress.push(id);
      }
     }
     for(const [ids,submit] of [[submissions,true],[progress,false]]){
      for(const id of ids){
-      if(studentToken()!==owner)throw new Error("Student session changed");
+      if(aspirantToken()!==owner)throw new Error("Aspirant session changed");
       try{if(submit)await retryPracticeSubmission(id,owner);else await flushPendingPractice(id,owner);synchronized++;}
       catch(e){pending++;recoveryError=e.message;}
      }
@@ -125,7 +130,7 @@ export function recoverPending(owner=studentToken()){
  promise.finally(()=>{if(recoveryLoad?.promise===promise)recoveryLoad=null;}).catch(()=>{});
  return promise;
 }
-export async function loadStudySnapshot(view="full",owner=studentToken()){
+export async function loadStudySnapshot(view="full",owner=aspirantToken()){
  if(view==="full")return studyRequest("study",undefined,owner);
  if(view==="active")return studyRequest("study?view=active",undefined,owner);
  const first=await studyRequest("study?view=summary&offset=0&limit=100",undefined,owner);
@@ -144,7 +149,7 @@ export async function loadStudySnapshot(view="full",owner=studentToken()){
 }
 const studyLoads=new Map();
 export function loadStudy(view="full"){
- const owner=studentToken(),id=owner+"\n"+view;
+ const owner=aspirantToken(),id=owner+"\n"+view;
  if(studyLoads.has(id))return studyLoads.get(id);
  const recovery=recoverPending(owner);
  const promise=(async()=>({...await loadStudySnapshotAfterRecovery(),...await recovery}))();
@@ -154,7 +159,7 @@ export function loadStudy(view="full"){
  promise.finally(()=>{if(studyLoads.get(id)===promise)studyLoads.delete(id);}).catch(()=>{});
  return promise;
 }
-export async function loadSavedQuestions(path,owner=studentToken(),isActive=()=>true){
+export async function loadSavedQuestions(path,owner=aspirantToken(),isActive=()=>true){
  if(!["bookmarks","wrong-questions"].includes(path))throw new Error("Invalid saved list");
  const all=[];let offset=0,snapshot,total;
  while(isActive()){
@@ -183,16 +188,16 @@ function sameCompleted(record,snapshot){
 const locks=new Map();
 async function attemptLock(attemptId,owner,task){
  const fingerprint=await sessionFingerprint(owner);
- if(!fingerprint||studentToken()!==owner)throw new Error("Student session changed");
+ if(!fingerprint||aspirantToken()!==owner)throw new Error("Aspirant session changed");
  const name="vn-sync:"+fingerprint+":"+attemptId;
- const run=async()=>{if(studentToken()!==owner)throw new Error("Student session changed");return task(fingerprint);};
+ const run=async()=>{if(aspirantToken()!==owner)throw new Error("Aspirant session changed");return task(fingerprint);};
  if(globalThis.navigator?.locks?.request)return navigator.locks.request(name,run);
  const previous=locks.get(name)||Promise.resolve(),job=previous.catch(()=>{}).then(run);
  locks.set(name,job);
  try{return await job;}finally{if(locks.get(name)===job)locks.delete(name);}
 }
-const pendingKey=(fingerprint,id)=>"studentPending:"+fingerprint+":"+id;
-const submissionKey=(fingerprint,id)=>"studentSubmission:"+fingerprint+":"+id;
+const pendingKey=(fingerprint,id)=>"aspirantPending:"+fingerprint+":"+id;
+const submissionKey=(fingerprint,id)=>"aspirantSubmission:"+fingerprint+":"+id;
 const readRecord=k=>dataManager.readRecoveryRecord?dataManager.readRecoveryRecord(k):dataManager.getExamData(k);
 async function persist(k,value){if(!await dataManager.setExamData(k,value))throw new Error("Could not persist pending progress");}
 async function remove(k){if(!await dataManager.deleteExamData(k))throw new Error("Could not remove acknowledged local record");}
@@ -246,7 +251,7 @@ async function flushJournal(id,owner,fingerprint){
  }
  throw new Error("Progress remains pending");
 }
-export function flushPendingPractice(id,owner=studentToken()){
+export function flushPendingPractice(id,owner=aspirantToken()){
  return attemptLock(id,owner,fingerprint=>flushJournal(id,owner,fingerprint));
 }
 async function stageSnapshot(id,snapshot,version,fingerprint){
@@ -255,7 +260,7 @@ async function stageSnapshot(id,snapshot,version,fingerprint){
  await persist(key,{...snapshot,version:previous?.version??version,updatedAt:Date.now(),inFlight:previous?.inFlight??null});
 }
 export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf,examName){
- const owner=studentToken();
+ const owner=aspirantToken();
  let version=initialVersion,queue=Promise.resolve();
  return {save(answers,currentIndex,reviewFlags,fiftyFiftyFlags,hiddenOptions){
   const snapshot={attemptId,...(examName?{examName}:{}),...(retakeOf?{retakeOf}:{}),...(quizSettings?{quizSettings}:{}),questionIds:[...questionIds],answers:[...answers],currentIndex,...(reviewFlags?{reviewFlags:[...reviewFlags]}:{}),...(hiddenOptions?{hiddenOptions:hiddenOptions.map(v=>Array.isArray(v)?[...v]:null)}:{}),...(fiftyFiftyFlags?{fiftyFiftyFlags:[...fiftyFiftyFlags]}:{}),...(optionOrders?{optionOrders:optionOrders.map(order=>[...order])}:{})};
@@ -268,22 +273,22 @@ export function createProgressSync(attemptId,questionIds,initialVersion=0,option
   queue=job.catch(()=>{});return job;
  }};
 }
-export async function sessionFingerprint(value=studentToken()){if(!value)return null;if(isMarker(value))return value.slice(markerPrefix.length);return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,"0")).join("");}
+export async function sessionFingerprint(value=aspirantToken()){if(!value)return null;if(isMarker(value))return value.slice(markerPrefix.length);return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))),x=>x.toString(16).padStart(2,"0")).join("");}
 export async function readPendingPractice(attemptId){const fingerprint=await sessionFingerprint();if(!fingerprint)return null;return readRecord(pendingKey(fingerprint,attemptId));}
-export async function queuePracticeSubmission(attemptId,snapshot,owner=studentToken(),localResult=null){
+export async function queuePracticeSubmission(attemptId,snapshot,owner=aspirantToken(),localResult=null){
  return attemptLock(attemptId,owner,async fingerprint=>{
   const key=submissionKey(fingerprint,attemptId),existing=await readRecord(key);
   const desired={...snapshot,attemptId};
   if(existing&&!samePracticeSnapshot(existing,desired))throw conflict("A different submission is already queued — local result retained");
   if(existing)return;
   const meta=await dataManager.getExamData("examMeta");
-  const version=meta?.studentAttemptId===attemptId&&meta.studentSession===fingerprint?Math.max(snapshot.version,meta.studentVersion||0):snapshot.version;
+  const version=meta?.aspirantAttemptId===attemptId&&meta.aspirantSession===fingerprint?Math.max(snapshot.version,meta.aspirantVersion||0):snapshot.version;
   if(localResult&&dataManager.queueLocalSubmission){
    if(!await dataManager.queueLocalSubmission(key,{...desired,version},fingerprint,attemptId,localResult))throw new Error("Could not persist local submission");
   }else await persist(key,{...desired,version});
  });
 }
-export async function retryPracticeSubmission(attemptId,owner=studentToken()){
+export async function retryPracticeSubmission(attemptId,owner=aspirantToken()){
  return attemptLock(attemptId,owner,async fingerprint=>{
   const key=submissionKey(fingerprint,attemptId),snapshot=await readRecord(key);
   if(!snapshot)return null;
@@ -307,12 +312,12 @@ export async function retryPracticeSubmission(attemptId,owner=studentToken()){
   return finish(result.record);
  });
 }
-export async function archivePendingPractice(id,owner=studentToken()){
+export async function archivePendingPractice(id,owner=aspirantToken()){
  return attemptLock(id,owner,async fingerprint=>{
   const key=pendingKey(fingerprint,id),journal=await readRecord(key);
   if(await readRecord(submissionKey(fingerprint,id)))throw conflict("A pending submission must be resolved before replacing progress");
   if(journal){
-   await persist("studentConflict:"+fingerprint+":"+id+":"+crypto.randomUUID(),journal);
+   await persist("aspirantConflict:"+fingerprint+":"+id+":"+crypto.randomUUID(),journal);
    await remove(key);
   }
  });
@@ -338,10 +343,10 @@ export function quizSettingsForRetake(record,questionCount){
  }
  return {practiceMode:mode==="practice",quizTime,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
 }
-export async function startHistoryRetake(recovered,owner=studentToken()){
+export async function startHistoryRetake(recovered,owner=aspirantToken()){
  const {record,questions,fileImageMap}=recovered;
  const fingerprint=await sessionFingerprint(owner);
- if(!owner||!fingerprint||studentToken()!==owner)throw new Error("Session changed");
+ if(!owner||!fingerprint||aspirantToken()!==owner)throw new Error("Session changed");
  if(!Array.isArray(questions)||!questions.length)throw new Error("Original questions are unavailable.");
  let settings,meta;
  if(record.mode==="mock"){
@@ -353,9 +358,9 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
   meta={examName:record.examName,startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
  }else{
   settings=quizSettingsForRetake(record,questions.length);if(!settings)return false;
-  meta={startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,quizSettings:settings,retakeOf:record.attemptId};
+  meta={startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint,quizSettings:settings,retakeOf:record.attemptId};
  }
- if(studentToken()!==owner)throw new Error("Session changed");
+ if(aspirantToken()!==owner)throw new Error("Session changed");
  for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save quiz settings");
  for(const key of ["examAnswers","reviewMarks","retryAnswers","retryCompleted","retryQuestions","currentRetryIndex","retryStats"])await dataManager.deleteExamResults(key);
  const writes=await Promise.all([dataManager.setExamData("finalQuiz",questions),dataManager.setFileImageMap(fileImageMap||{}),dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}}),dataManager.setExamData("examMeta",meta)]);
@@ -364,8 +369,8 @@ export async function startHistoryRetake(recovered,owner=studentToken()){
 }
 
 // Best-effort server pause on page close; the Incomplete screen also pauses saved attempts.
-export function pauseMockOnExit(attemptId,version,owner=studentToken()){
- if(!isMarker(owner)||studentToken()!==owner)return;
+export function pauseMockOnExit(attemptId,version,owner=aspirantToken()){
+ if(!isMarker(owner)||aspirantToken()!==owner)return;
  fetch("/api/auth/mock-pause",{method:"POST",credentials:"same-origin",cache:"no-store",headers:cookieHeaders(owner),body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
 }
 

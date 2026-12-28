@@ -7,7 +7,7 @@ const question={questionId:qid,question:"<b>Which number is even?</b> $2+2$ <img
 const quizSettings={practiceMode:true,quizTime:10,retryMode:false,enableDrawing:false,shuffleAnswerOptions:true};
 const result={attemptId:"visual-attempt",mode:"practice",quizSettings,completedAt:now,total:10,answered:9,correct:6,wrong:3,skipped:1,accuracy:66.67,scorePercent:60,scoreVerified:true,breakdown:[{subject:"Mathematics",topic:"Numbers",total:10,correct:6,wrong:3,skipped:1}],difficulty:[{level:"Easy",total:10,correct:6,wrong:3,skipped:1}]};
 const mock={attemptId:"visual-mock",mode:"mock",questionIds:[qid],answers:[null],reviewFlags:[false],updatedAt:now,deadline:now+1200000,pausedAt:now,remainingMs:1200000};
-const user={id:"visual-user",name:"Sample Student",email:"student@example.test",verified:true};
+const user={id:"visual-user",name:"Sample Aspirant",email:"aspirant@example.test",verified:true};
 const imageData="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHVQAAAAASUVORK5CYII=";
 const sessionId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",cookieValue="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const settings=dark=>({practice:true,drawing:false,shuffle:true,retry:false,dark,bold:false});
@@ -15,6 +15,31 @@ const study={history:[result],activeExams:[mock],bookmarks:[],wrongQuestions:[]}
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
 await fs.mkdir("visual-smoke",{recursive:true});
 try{
+ // Open a true version-4 IndexedDB and legacy login marker, then boot the new bundle.
+ const upgradedContext=await browser.newContext({ignoreHTTPSErrors:true});
+ try{
+  const page=await upgradedContext.newPage(),origin="https://127.0.0.1:4173";
+  await page.route(origin+"/migration-seed",route=>route.fulfill({contentType:"text/html",body:"<!doctype html><title>seed</title>"}));
+  await page.goto(origin+"/migration-seed");
+  await page.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",4);r.onupgradeneeded=()=>r.result.createObjectStore("examData",{keyPath:"id"});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+   await new Promise((resolve,reject)=>{const tx=db.transaction("examData","readwrite"),store=tx.objectStore("examData");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);store.put({id:"examMeta",data:{studentAttemptId:"legacy-attempt",studentSession:"legacy-owner",studentVersion:7,examName:"Saved quiz"}});store.put({id:"studentPending:legacy-owner:legacy-attempt",data:{answers:[1]}});store.put({id:"studentSubmission:legacy-owner:legacy-attempt",data:{answers:[0]}});store.put({id:"finalQuiz",data:[{questionId:"kept"}]});store.put({id:"quizData",data:[{name:"Legacy",questions:[{question:"Legacy?",options:["Yes","No"],answer:0,level:0}]}]});});db.close();
+   localStorage.setItem("vidyaneer.student.session","cookie:"+"c".repeat(64));
+  });
+  await page.goto(origin+"/login");
+  await page.getByRole("heading",{name:"PrepX",exact:true}).waitFor();
+  const saved=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",5);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});const tx=db.transaction("examData","readonly"),store=tx.objectStore("examData"),records=await new Promise((resolve,reject)=>{const r=store.getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();return {records,marker:localStorage.getItem("prepx.aspirant.session"),oldMarker:localStorage.getItem("vidyaneer.student.session")};});
+  const records=Object.fromEntries(saved.records.map(r=>[r.id,r.data]));
+  assert.equal(saved.marker,"cookie:"+"c".repeat(64));assert.equal(saved.oldMarker,null);
+  assert.deepEqual(records.examMeta,{aspirantAttemptId:"legacy-attempt",aspirantSession:"legacy-owner",aspirantVersion:7,examName:"Saved quiz"});
+  assert.deepEqual(records["aspirantPending:legacy-owner:legacy-attempt"],{answers:[1]});
+  assert.deepEqual(records["aspirantSubmission:legacy-owner:legacy-attempt"],{answers:[0]});
+  assert.deepEqual(records.finalQuiz,[{questionId:"kept"}]);assert.ok(!("studentPending:legacy-owner:legacy-attempt" in records));
+  // A signed-in legacy URL must canonicalize to aspirant mode.
+  await page.route("**/api/auth/settings",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({settings:{dark:false}})}));
+  await page.goto(origin+"/sections?mode=student&source=legacy");
+  await page.waitForURL("**/sections?mode=aspirant&source=legacy");
+ }finally{await upgradedContext.close();}
  for(const [device,width,height] of [["mobile",360,800],["desktop",1280,900]])for(const dark of [false,true]){
   const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height},colorScheme:dark?"dark":"light"});
   const progressRequests=[];
@@ -64,9 +89,9 @@ try{
 
   await page.getByRole("link",{name:/Quick Practice/}).click();
   await page.locator(".vn-exam-panel").waitFor({state:"visible"});
-  assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),0,"Guest Quick Practice must have no student bar");
+  assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),0,"Guest Quick Practice must have no aspirant bar");
   assert.equal(await page.locator(".vn-bottom-layout").count(),0,"Guest Quick Practice must have no bottom clearance");
-  assert.equal(await page.locator(".vn-student-home").count(),0,"Guest must use original home");
+  assert.equal(await page.locator(".vn-aspirant-home").count(),0,"Guest must use original home");
   await page.screenshot({path:"visual-smoke/"+device+"-"+(dark?"dark":"light")+"-guest.png",fullPage:true});
   // The original guest path must also render each nested folder.
   const guestFolders=page.locator(".vn-folder-button");
@@ -75,21 +100,21 @@ try{
   await guestFolders.filter({hasText:"Arithmetic"}).click();
   await guestFolders.filter({hasText:"Number System"}).click();
   await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
-  assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),0);
+  assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),0);
   assert.equal(progressRequests.length,0);
-  // Login and verify the exact same three-level metadata hierarchy in Student Home.
+  // Login and verify the exact same three-level metadata hierarchy in Aspirant Home.
   await page.goto("https://127.0.0.1:4173/login");
   const loginForm=page.locator("form.vn-auth-form");
   await loginForm.getByLabel("Email Address",{exact:true}).fill(user.email);
   await loginForm.getByLabel("Password",{exact:true}).fill("visual-test-password");
   await loginForm.getByRole("button",{name:"Sign In",exact:true}).click();
   await page.waitForURL("https://127.0.0.1:4173/");
-  await page.getByText("Welcome, Sample Student",{exact:true}).waitFor();
+  await page.getByText("Welcome, Sample Aspirant",{exact:true}).waitFor();
   assert.equal(loginRequests,1,"Login must call the account API once");
-  assert.equal(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session")),"cookie:"+sessionId);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("prepx.aspirant.session")),"cookie:"+sessionId);
   assert.ok((await context.cookies()).some(c=>c.name==="__Secure-vn_session"&&c.httpOnly&&c.secure&&c.sameSite==="Strict"));
   assert.ok(!(await page.evaluate(()=>document.cookie)).includes(cookieValue));
-  assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),1,"Logged-in home must show account navigation");
+  assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),1,"Logged-in home must show account navigation");
   assert.equal(await page.locator(".vn-exam-panel").count(),0);
   const folders=page.locator(".vn-home-folder-button");
   await folders.first().waitFor({state:"visible"});
@@ -112,9 +137,11 @@ try{
   assert.equal(await page.locator(".vn-home-folder-button[aria-expanded=true]").count(),3);
   await topic.check();
   await page.getByRole("button",{name:"Continue to Quiz Setup"}).click();
-  await page.waitForURL("**/sections?mode=student");
+  await page.waitForURL("**/sections?mode=aspirant");
   await page.locator(".section-card").first().waitFor({state:"visible"});
-  assert.ok(await page.locator(".config-practice input").isChecked(),"Account practice defaults on");
+  assert.equal(await page.locator(".config-practice input").isChecked(),false,"Aspirant practice defaults unchecked");
+  await page.locator(".config-practice").click();
+  assert.ok(await page.locator(".config-practice input").isChecked());
   await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
   await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
@@ -140,7 +167,7 @@ try{
   assert.deepEqual(completedPractice.answers,[correctIndex]);
   assert.equal(completedPractice.optionOrders[0][completedPractice.answers[0]],question.answer);
   for(const [path,selector,expected] of [
-   ["/",".vn-student-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Student"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
+   ["/",".vn-aspirant-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Aspirant"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
   ]){
    console.log(`Checking ${device} ${dark?"dark":"light"} ${path}`);
    await page.goto("https://127.0.0.1:4173"+path);
@@ -169,7 +196,7 @@ try{
     assert.ok((await page.locator(".vn-mock-timer-name").innerText()).includes("Mathematics"));
     await page.getByRole("button",{name:/Sectional Timer/}).click();
    }
-   const nav=page.getByRole("navigation",{name:"Student navigation"});
+   const nav=page.getByRole("navigation",{name:"Aspirant navigation"});
    if(!["/login","/signup"].includes(path)){
     assert.equal(await nav.count(),1,path+" must have exactly one bottom bar");
     assert.deepEqual(await nav.getByRole("link").allTextContents(),["Home","Dashboard","Revision","Profile"]);
@@ -216,7 +243,7 @@ try{
   assert.equal(await loading.getAttribute("role"),"status");
   assert.equal(await loading.locator(".vn-skeleton-list").getAttribute("aria-hidden"),"true");
   assert.equal(await loading.locator(".vn-skeleton-row span").first().evaluate(e=>getComputedStyle(e).animationName),"none");
-  assert.equal(await statePage.getByRole("navigation",{name:"Student navigation"}).count(),0);
+  assert.equal(await statePage.getByRole("navigation",{name:"Aspirant navigation"}).count(),0);
   releaseBank();
   const error=statePage.getByRole("alert").filter({hasText:"Temporary network issue"});
   await error.waitFor();
@@ -239,7 +266,7 @@ try{
   assert.deepEqual(stateErrors,[]);
   console.log("Passed 320px guest loading, error, retry, empty search, reduced motion and keyboard navigation");
  }finally{releaseBank();await stateContext.close();}
- // Large guest quiz on actual IndexedDB/production bundle; no mocked student writes.
+ // Large guest quiz on actual IndexedDB/production bundle; no mocked aspirant writes.
  const large=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1280,height:900}});
  await large.route("**/api/question-bank",route=>route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify(bank)}));
  const largePage=await large.newPage(),largeErrors=[];
@@ -261,7 +288,7 @@ try{
    canvas.width=8;canvas.height=8;ctx.fillStyle="#00ff00";ctx.fillRect(0,0,8,8);const green=canvas.toDataURL("image/png");
    ctx.fillStyle="#ff0000";ctx.fillRect(0,0,8,8);const red=canvas.toDataURL("image/png");
    const quiz=Array.from({length:5000},(_,i)=>({questionId:"large-"+i,question:"Large question "+(i+1)+(i===0?" <img id='photo.jpg'> $2+2$":i===2499||i===2500?" <img id='same.png'>":""),section:i<2500?"A":"B",options:["A","B","C","D"],answer:1,level:0}));
-   const db=await new Promise((resolve,reject)=>{const request=indexedDB.open("quizDatabase",4);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+   const db=await new Promise((resolve,reject)=>{const request=indexedDB.open("quizDatabase",5);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
    await new Promise((resolve,reject)=>{const tx=db.transaction(["examData","userSettings"],"readwrite"),exam=tx.objectStore("examData"),settings=tx.objectStore("userSettings");for(const [id,data] of Object.entries({finalQuiz:quiz,fileImageMap:{"A.json":[{name:"photo.jpg",data:jpeg},{name:"same.png",data:red}],"B.json":[{name:"same.png",data:green}]},examState:{answers:{},review:{},current:0,fiftyFiftyUsed:{}},examMeta:{startedAt:Date.now()}}))exam.put({id,data});for(const [id,value] of Object.entries({practiceMode:true,enableDrawing:false,quizTime:60,darkMode:false,retryMode:false}))settings.put({id,value});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
    db.close();return {jpeg,red,green};
   });
@@ -331,18 +358,18 @@ try{
   await offlinePage.goto(origin+"/?mode=quick");
   await offlinePage.locator(".vn-folder-button").first().waitFor();
   await offlinePage.evaluate(async({sessionId,offlineId,question,quizSettings})=>{
-   localStorage.setItem("vidyaneer.student.session","cookie:"+sessionId);
-   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("quizDatabase",4);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
-   await new Promise((resolve,reject)=>{const tx=db.transaction(["examData","userSettings"],"readwrite"),store=tx.objectStore("examData"),settings=tx.objectStore("userSettings");for(const [id,data] of Object.entries({finalQuiz:[question],fileImageMap:{},examState:{answers:{},review:{},current:0,fiftyFiftyUsed:{}},examMeta:{startedAt:Date.now(),studentAttemptId:offlineId,studentSession:sessionId,studentVersion:0,quizSettings}}))store.put({id,data});for(const [id,value] of Object.entries({practiceMode:true,enableDrawing:false,quizTime:10,darkMode:false,retryMode:false}))settings.put({id,value});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
+   localStorage.setItem("prepx.aspirant.session","cookie:"+sessionId);
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("quizDatabase",5);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+   await new Promise((resolve,reject)=>{const tx=db.transaction(["examData","userSettings"],"readwrite"),store=tx.objectStore("examData"),settings=tx.objectStore("userSettings");for(const [id,data] of Object.entries({finalQuiz:[question],fileImageMap:{},examState:{answers:{},review:{},current:0,fiftyFiftyUsed:{}},examMeta:{startedAt:Date.now(),aspirantAttemptId:offlineId,aspirantSession:sessionId,aspirantVersion:0,quizSettings}}))store.put({id,data});for(const [id,value] of Object.entries({practiceMode:true,enableDrawing:false,quizTime:10,darkMode:false,retryMode:false}))settings.put({id,value});tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});db.close();
   },{sessionId,offlineId,question,quizSettings});
   await offlinePage.goto(origin+"/exam");
   await offlinePage.locator(".q-text").waitFor();
   // Stop API traffic while leaving the app shell available for deterministic reload.
   await offlineContext.setOffline(true);
   await offlinePage.getByLabel("Option B",{exact:true}).click();
-  const readLocal=async key=>offlinePage.evaluate(async key=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",4);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});try{return await new Promise((resolve,reject)=>{const r=db.transaction("examData","readonly").objectStore("examData").get(key);r.onsuccess=()=>resolve(r.result?.data);r.onerror=()=>reject(r.error);});}finally{db.close();}},key);
+  const readLocal=async key=>offlinePage.evaluate(async key=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",5);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});try{return await new Promise((resolve,reject)=>{const r=db.transaction("examData","readonly").objectStore("examData").get(key);r.onsuccess=()=>resolve(r.result?.data);r.onerror=()=>reject(r.error);});}finally{db.close();}},key);
   const poll=async predicate=>{for(let i=0;i<100;i++){if(await predicate())return;await new Promise(r=>setTimeout(r,100));}throw Error("Offline recovery polling timed out");};
-  const pendingKey="studentPending:"+sessionId+":"+offlineId,submissionKey="studentSubmission:"+sessionId+":"+offlineId;
+  const pendingKey="aspirantPending:"+sessionId+":"+offlineId,submissionKey="aspirantSubmission:"+sessionId+":"+offlineId;
   await poll(async()=> (await readLocal(pendingKey))?.answers?.[0]===1);
   assert.equal((await readLocal("examState")).answers[0],1);
   await offlinePage.locator("button.submit").click();

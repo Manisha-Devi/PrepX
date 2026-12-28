@@ -9,8 +9,8 @@ import {once} from "node:events";
 import express from "express";
 import {createApiApp} from "../phase10-backend/server/apiApp.js";
 import {createQuestionBankService} from "../phase10-backend/server/questionBank.js";
-import {openStudentDatabase} from "../phase10-backend/server/studentDatabase.js";
-import {createStudentAuthRouter} from "../phase10-backend/server/studentAuth.js";
+import {openAspirantDatabase} from "../phase10-backend/server/aspirantDatabase.js";
+import {createAspirantAuthRouter} from "../phase10-backend/server/aspirantAuth.js";
 import {onRequest} from "../functions/api/auth/[[path]].js";
 const origin="https://127.0.0.1:4174",backendOrigin="https://127.0.0.1:4175";
 const tls={key:await fs.readFile(process.env.VN_TEST_TLS_KEY),cert:await fs.readFile(process.env.VN_TEST_TLS_CERT)};
@@ -26,8 +26,8 @@ try{
  const bank=createQuestionBankService({assetDirectory:bankDir,resourceDirectory:resourceDir});
  const fixture={question:"<b>Which number is even?</b> $2+2$ <img src='javascript:alert(1)' onerror='window.__realXss=1'>",options:["1","2","3","5"],answer:1,subject:"Mathematics",topic:"Numbers",level:0,explanation:"2 is even."};
  assert.equal((await bank.importUploadedFiles([{filename:"Math",questions:[fixture],metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}])).imported,1);
- const db=await openStudentDatabase(path.join(root,"student"),{key:"ab".repeat(32)});
- const api=createApiApp({questionBank:bank,studentRouter:createStudentAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:origin,MONITOR_ADMIN_TOKEN:"m".repeat(48)}});
+ const db=await openAspirantDatabase(path.join(root,"aspirant"),{key:"ab".repeat(32)});
+ const api=createApiApp({questionBank:bank,aspirantRouter:createAspirantAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:origin,MONITOR_ADMIN_TOKEN:"m".repeat(48)}});
  backend=await start(api,4175);
  // Test-only local hosting adapter. Actual Pages Function and actual upstream HTTPS fetch.
  // Never expose the temporary database or any test route outside loopback.
@@ -69,17 +69,17 @@ try{
  await page.goto(origin+"/login");
  await page.getByRole("link",{name:/Quick Practice/}).click();
  await page.locator(".vn-folder-button").first().waitFor();
- assert.equal(await page.getByRole("navigation",{name:"Student navigation"}).count(),0);
+ assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),0);
  await page.goto(origin+"/signup");
  const form=page.locator("form.vn-auth-form");
- await form.getByLabel("Full name",{exact:true}).fill("Integration Student");
+ await form.getByLabel("Full name",{exact:true}).fill("Integration Aspirant");
  await form.getByLabel("Email Address",{exact:true}).fill("integration@example.test");
  await form.getByLabel("Password",{exact:true}).fill("integration-only-password");
  await form.getByRole("button",{name:"Create Account",exact:true}).click();
  await page.waitForURL(origin+"/");
- await page.getByText("Welcome, Integration Student",{exact:true}).waitFor();
+ await page.getByText("Welcome, Integration Aspirant",{exact:true}).waitFor();
  assert.ok((await context.cookies()).some(c=>c.name==="__Secure-vn_session"&&c.httpOnly&&c.secure&&c.sameSite==="Strict"));
- assert.match(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session")),/^cookie:[a-f0-9]{64}$/);
+ assert.match(await page.evaluate(()=>localStorage.getItem("prepx.aspirant.session")),/^cookie:[a-f0-9]{64}$/);
  assert.ok(!(await page.evaluate(()=>document.cookie)).includes("__Secure-vn_session"));
  const forbidden=await page.evaluate(async()=>{const r=await fetch("/api/auth/me",{headers:{"X-VN-Client":"cookie","X-VN-Session":"0".repeat(64)}});return {status:r.status,id:r.headers.get("X-Request-ID")};});
  assert.equal(forbidden.status,401);assert.match(forbidden.id,/^[a-f0-9-]{36}$/);
@@ -88,6 +88,9 @@ try{
  await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
  await page.getByRole("button",{name:"Continue to Quiz Setup"}).click();
  await page.locator(".section-card").first().waitFor();
+ assert.equal(await page.locator(".config-practice input").isChecked(),false);
+ await page.locator(".config-practice").click();
+ assert.ok(await page.locator(".config-practice input").isChecked());
  await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
  const pending=page.waitForResponse(res=>res.url().endsWith("/api/auth/practice-progress")&&res.status()===200);
  await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
@@ -100,9 +103,9 @@ try{
  // Real offline write, then reconnect; response loss on completion AFTER server commit.
  await context.setOffline(true);
  await page.getByLabel("Option "+String.fromCharCode(65+correct),{exact:true}).click();
- const readLocal=key=>page.evaluate(async key=>{const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("quizDatabase",4);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});try{return await new Promise((resolve,reject)=>{const req=db.transaction("examData","readonly").objectStore("examData").get(key);req.onsuccess=()=>resolve(req.result?.data);req.onerror=()=>reject(req.error);});}finally{db.close();}},key);
- const marker=(await page.evaluate(()=>localStorage.getItem("vidyaneer.student.session"))).slice(7);
- const pendingKey="studentPending:"+marker+":"+initial.attemptId,submissionKey="studentSubmission:"+marker+":"+initial.attemptId;
+ const readLocal=key=>page.evaluate(async key=>{const db=await new Promise((resolve,reject)=>{const req=indexedDB.open("quizDatabase",5);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});try{return await new Promise((resolve,reject)=>{const req=db.transaction("examData","readonly").objectStore("examData").get(key);req.onsuccess=()=>resolve(req.result?.data);req.onerror=()=>reject(req.error);});}finally{db.close();}},key);
+ const marker=(await page.evaluate(()=>localStorage.getItem("prepx.aspirant.session"))).slice(7);
+ const pendingKey="aspirantPending:"+marker+":"+initial.attemptId,submissionKey="aspirantSubmission:"+marker+":"+initial.attemptId;
  await poll(async()=> (await readLocal(pendingKey))?.answers?.[0]===correct);
  await context.setOffline(false);
  let lost=0;
@@ -121,16 +124,16 @@ try{
  await page.goto(origin+"/history");
  await page.locator(".sd-history-card").first().waitFor();
  const data=await db.read();assert.equal(Object.values(data.quizHistory).flatMap(Object.values).length,1);
- // A separately authenticated browser cannot retrieve the first student's attempt.
+ // A separately authenticated browser cannot retrieve the first aspirant's attempt.
  const second=await browser.newContext({ignoreHTTPSErrors:true});
  const other=await second.newPage();await other.goto(origin+"/signup");
  const otherForm=other.locator("form.vn-auth-form");
- await otherForm.getByLabel("Full name",{exact:true}).fill("Second Student");
+ await otherForm.getByLabel("Full name",{exact:true}).fill("Second Aspirant");
  await otherForm.getByLabel("Email Address",{exact:true}).fill("other@example.test");
  await otherForm.getByLabel("Password",{exact:true}).fill("integration-only-password");
  await otherForm.getByRole("button",{name:"Create Account",exact:true}).click();
  await other.waitForURL(origin+"/");
- const status=await other.evaluate(async id=>{const marker=localStorage.getItem("vidyaneer.student.session").slice(7);const r=await fetch("/api/auth/practice-status/"+id,{headers:{"X-VN-Client":"cookie","X-VN-Session":marker}});return {status:r.status,body:await r.json()};},record.attemptId);
+ const status=await other.evaluate(async id=>{const marker=localStorage.getItem("prepx.aspirant.session").slice(7);const r=await fetch("/api/auth/practice-status/"+id,{headers:{"X-VN-Client":"cookie","X-VN-Session":marker}});return {status:r.status,body:await r.json()};},record.attemptId);
  assert.deepEqual(status,{status:200,body:{progress:null,record:null}});
  await second.close();
  await page.goto(origin+"/profile");

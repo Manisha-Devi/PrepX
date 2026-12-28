@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import {onRequest} from "../functions/api/auth/[[path]].js";
-const raw=await fs.readFile(new URL("../src/services/studentStudyApi.js",import.meta.url),"utf8");
+const raw=await fs.readFile(new URL("../src/services/aspirantStudyApi.js",import.meta.url),"utf8");
 const api=await import("data:text/javascript;base64,"+Buffer.from(raw.replace('import dataManager from "../utils/dataManager";','const dataManager={};')).toString("base64"));
 const pub=await fs.readFile(new URL("../src/services/publicQuestionApi.js",import.meta.url),"utf8");
 const {loadQuestionBank}=await import("data:text/javascript;base64,"+Buffer.from(pub).toString("base64"));

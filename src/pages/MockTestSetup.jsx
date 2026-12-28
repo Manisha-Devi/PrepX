@@ -2,15 +2,15 @@ import {compareTopicNames} from "../utils/topicOrdering";
 import ExamNameField from "../components/ExamNameField";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
-import StudentIcon from "../components/StudentIcon";
-import {StudentHeader} from "../components/StudentNavigation";
+import AspirantIcon from "../components/AspirantIcon";
+import {AspirantHeader} from "../components/AspirantNavigation";
 import React,{useEffect,useRef,useState} from "react";
 import {useNavigate} from "react-router-dom";
-import {studentToken,sessionFingerprint,studyRequest} from "../services/studentStudyApi";
+import {aspirantToken,sessionFingerprint,studyRequest} from "../services/aspirantStudyApi";
 import dataManager from "../utils/dataManager";
 import {shuffleAnswerOptions} from "../utils/shuffleAnswerOptions";
-import "./StudentDashboard.css";
-import "./StudentHome.css";
+import "./AspirantDashboard.css";
+import "./AspirantHome.css";
 import "../styles/SectionSetupPage.css";
 const base=(import.meta.env.VITE_API_BASE_URL||"https://vidyaneer.onvoroa.com").replace(/\/+$/,"");
 const round=n=>Number(n.toFixed(2));
@@ -116,7 +116,7 @@ function MockExamDropdown({exam,patterns,onSelect,disabled}){
 
 export default function MockTestSetup(){
  const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(false),[review,setReview]=useState(false),[examName,setExamName]=useState(()=>new Date().toLocaleDateString("en-GB").replaceAll("/","-")),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false),[refresh,setRefresh]=useState(0);
- useEffect(()=>{if(!studentToken()){navigate("/login",{replace:true});return;}let active=true;setError("");studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});loadQuestionBank(base).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate,refresh]);
+ useEffect(()=>{if(!aspirantToken()){navigate("/login",{replace:true});return;}let active=true;setError("");studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});loadQuestionBank(base).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate,refresh]);
  const available=banksFor(files,pattern),total=target,limit=maxQuestions(available),totalMarks=round(total*marks);
  const terms=search.toLowerCase().split(",").map(t=>t.trim()).filter(Boolean);
  const visible=available.filter(f=>!terms.length||terms.some(t=>[title(f),f.filename,...indexOf(f)].join(" ").toLowerCase().includes(t)));
@@ -126,11 +126,11 @@ export default function MockTestSetup(){
   {[...node.children].sort(([a],[b])=>compareTopicNames(a,b,prefix)).map(([name,child])=>{
    const parts=[...prefix,name],key=JSON.stringify(parts),expanded=isSearching||opened.has(key);
    return <div className={"vn-home-subject "+(expanded?"expanded":"")} key={key}>
-    <button type="button" className="vn-home-folder-button" aria-expanded={expanded} onClick={()=>setOpened(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}><StudentIcon name={expanded?"folderOpen":"folder"} size={23}/><b>{name}</b><small className="vn-home-folder-count" title="Total MCQs">{child.total.toLocaleString("en-IN")}</small><StudentIcon name="arrow" size={17}/></button>
+    <button type="button" className="vn-home-folder-button" aria-expanded={expanded} onClick={()=>setOpened(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}><AspirantIcon name={expanded?"folderOpen":"folder"} size={23}/><b>{name}</b><small className="vn-home-folder-count" title="Total MCQs">{child.total.toLocaleString("en-IN")}</small><AspirantIcon name="arrow" size={17}/></button>
     <div className={"vn-home-branch "+(expanded?"open":"")} inert={!expanded} aria-hidden={!expanded}><div className="vn-home-clip"><div className="vn-home-children">{renderTree(child,parts)}</div></div></div>
    </div>;
   })}
-  {[...node.files].sort((a,b)=>compareTopicNames(title(a),title(b),prefix)).map(f=><label key={f.filename} className={"vn-home-topic "+(selected.includes(f.filename)?"selected":"")}><StudentIcon name="file" size={19}/><span><b>{title(f)}</b>{f.imageCount>0&&<small>{f.imageCount} images</small>}</span><small className="vn-home-file-count" title="Total MCQs">{f.questionCount}</small><input type="checkbox" aria-label={"Select "+title(f)} checked={selected.includes(f.filename)} onChange={()=>toggle(f.filename)}/></label>)}
+  {[...node.files].sort((a,b)=>compareTopicNames(title(a),title(b),prefix)).map(f=><label key={f.filename} className={"vn-home-topic "+(selected.includes(f.filename)?"selected":"")}><AspirantIcon name="file" size={19}/><span><b>{title(f)}</b>{f.imageCount>0&&<small>{f.imageCount} images</small>}</span><small className="vn-home-file-count" title="Total MCQs">{f.questionCount}</small><input type="checkbox" aria-label={"Select "+title(f)} checked={selected.includes(f.filename)} onChange={()=>toggle(f.filename)}/></label>)}
  </>;
  const chosen=available.filter(f=>selected.includes(f.filename));
  const toggle=id=>{
@@ -174,7 +174,7 @@ export default function MockTestSetup(){
   if(!window.confirm("Start timed mock test? The current local quiz will be replaced."))return;
   setBusy(true);setError("");
   try{
-   const owner=studentToken(),fingerprint=await sessionFingerprint(owner);
+   const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
    const selections=activeFiles.map(f=>{
     if(sectionShuffleSettings[f.filename]){const {startIndex,endIndex}=questionRanges[f.filename];return {filename:f.filename,mode:"range",startIndex,endIndex};}
     return {filename:f.filename,mode:"difficulty",counts:Object.fromEntries([0,1,2].map(l=>[l,questionCounts[f.filename]?.[l]||0]))};
@@ -183,7 +183,7 @@ export default function MockTestSetup(){
    if(!response.ok)throw new Error("Could not select mock questions");
    const result=await response.json();
    if(result.questions?.length!==target)throw new Error("Question count changed; reload and try again");
-   if(!fingerprint||studentToken()!==owner)throw new Error("Session changed");
+   if(!fingerprint||aspirantToken()!==owner)throw new Error("Session changed");
    const questions=shuffle?shuffleAnswerOptions(result.questions):result.questions;
    const sections=sectional?activeFiles.map(f=>({count:countFor(f),minutes:minutes[f.filename]})):null;
    // Match section boundaries to selected banks, rather than relying on response order.
@@ -218,13 +218,13 @@ export default function MockTestSetup(){
  };
  const shiftDraft=delta=>setDraft(String(round(Math.min(selectedCard.max,Math.max(selectedCard.min,(Number.isFinite(draftValue)?draftValue:selectedCard.min)+delta*selectedCard.step)))));
  const numberChoice=(label,options,value,setter)=><div className="vn-field"><b>{label}</b><div className="vn-choice-row">{options.map(x=><button type="button" key={x} aria-pressed={value===x} onClick={()=>setter(x)}>{x===0?"None":x}</button>)}</div></div>;
- return <main className={"sd vn-mock "+(dark?"sd-dark":"")}><StudentHeader title="Mock Test" icon="test" dark={dark} onTheme={()=>setDark(v=>!v)}/><section>
+ return <main className={"sd vn-mock "+(dark?"sd-dark":"")}><AspirantHeader title="Mock Test" icon="test" dark={dark} onTheme={()=>setDark(v=>!v)}/><section>
  <div className="vn-stepper">{["Exam","Subjects","Finish"].map((label,i)=><div key={label} className={step>=i+1?"active":""}><span>{i+1}</span><small>{label}</small></div>)}</div>
  {error&&<ErrorState message={error} onRetry={!loaded?()=>setRefresh(n=>n+1):undefined}/>}
  <div className="vn-mock-panel">
  {step===1?<><h2 id="vn-mock-exam-label">Select Exam</h2><MockExamDropdown exam={pattern} patterns={patterns} onSelect={changePattern} disabled={!loaded||busy}/>{!loaded&&!error&&<LoadingState label="Loading exam choices…" rows={2}/>} {loaded&&!limit&&<EmptyState title="No categorized questions available for this exam." description="Choose another exam."/>}</>:step===2?<><h2>Subjects</h2><div className="vn-home-library vn-mock-subjects"><div className="vn-home-search"><input aria-label="Search topics" placeholder="Search subjects or topics" value={search} onChange={e=>setSearch(e.target.value)}/></div>
- <div className="vn-home-browse"><h3>Browse Subjects</h3><button type="button" className="vn-home-expand" disabled={!keys.length||isSearching} aria-label={allOpen?"Collapse All":"Expand All"} title={allOpen?"Collapse All":"Expand All"} onClick={()=>setOpened(allOpen?new Set():new Set(keys))}><StudentIcon name={allOpen?"collapse":"expand"} size={18}/></button></div>{!visible.length?<EmptyState title="No topics found." action={search?"Clear search":undefined} onAction={()=>setSearch("")}/>:<div className="vn-home-tree">{renderTree(tree)}</div>}
- <div className="vn-home-selected"><span>{chosen.length} topics selected</span><b>{count(chosen).toLocaleString("en-IN")} MCQs</b>{chosen.length>0&&<button onClick={()=>{setSelected([]);setQuestionCounts({});setQuestionRanges({});setSectionShuffleSettings({});setMinutes({});}}>Clear All</button>}</div>{chosen.length>0&&<div className="vn-home-chips" aria-label="Selected topics">{chosen.map(f=><div key={f.filename}><StudentIcon name="file" size={17}/><span>{title(f)} ({f.questionCount})</span><button type="button" aria-label={"Remove "+title(f)} onClick={()=>toggle(f.filename)}><StudentIcon name="close" size={15}/></button></div>)}</div>}<p className="sd-muted">Choose topics manually. Required: {target} questions. Selected banks contain {count(chosen).toLocaleString("en-IN")} MCQs.</p>{chosen.length>0&&maxQuestions(chosen)<target&&<p className="sd-error">Select more topics to reach the required question count.</p>}</div></>:<><h2>Finish</h2><div className="vn-mock-selection-total" role="status"><strong>{selectedTotal} / {target}</strong><span>Questions selected</span><small>{selectedTotal===target?"Required question count matched":selectedTotal<target?(target-selectedTotal)+" more questions required":(selectedTotal-target)+" extra questions — reduce selection"}</small></div><fieldset className="vn-mock-finish-fieldset" disabled={busy}><div className={"section-page vn-mock-finish "+(dark?"dark-mode":"")}><div className="sections-grid">
+ <div className="vn-home-browse"><h3>Browse Subjects</h3><button type="button" className="vn-home-expand" disabled={!keys.length||isSearching} aria-label={allOpen?"Collapse All":"Expand All"} title={allOpen?"Collapse All":"Expand All"} onClick={()=>setOpened(allOpen?new Set():new Set(keys))}><AspirantIcon name={allOpen?"collapse":"expand"} size={18}/></button></div>{!visible.length?<EmptyState title="No topics found." action={search?"Clear search":undefined} onAction={()=>setSearch("")}/>:<div className="vn-home-tree">{renderTree(tree)}</div>}
+ <div className="vn-home-selected"><span>{chosen.length} topics selected</span><b>{count(chosen).toLocaleString("en-IN")} MCQs</b>{chosen.length>0&&<button onClick={()=>{setSelected([]);setQuestionCounts({});setQuestionRanges({});setSectionShuffleSettings({});setMinutes({});}}>Clear All</button>}</div>{chosen.length>0&&<div className="vn-home-chips" aria-label="Selected topics">{chosen.map(f=><div key={f.filename}><AspirantIcon name="file" size={17}/><span>{title(f)} ({f.questionCount})</span><button type="button" aria-label={"Remove "+title(f)} onClick={()=>toggle(f.filename)}><AspirantIcon name="close" size={15}/></button></div>)}</div>}<p className="sd-muted">Choose topics manually. Required: {target} questions. Selected banks contain {count(chosen).toLocaleString("en-IN")} MCQs.</p>{chosen.length>0&&maxQuestions(chosen)<target&&<p className="sd-error">Select more topics to reach the required question count.</p>}</div></>:<><h2>Finish</h2><div className="vn-mock-selection-total" role="status"><strong>{selectedTotal} / {target}</strong><span>Questions selected</span><small>{selectedTotal===target?"Required question count matched":selectedTotal<target?(target-selectedTotal)+" more questions required":(selectedTotal-target)+" extra questions — reduce selection"}</small></div><fieldset className="vn-mock-finish-fieldset" disabled={busy}><div className={"section-page vn-mock-finish "+(dark?"dark-mode":"")}><div className="sections-grid">
           {quizData.map(file => {
             const levelCounts = getFileLevelCounts(file);
             const totalQuestions = getFileQuestionCount(file);
@@ -406,7 +406,7 @@ export default function MockTestSetup(){
   <span className="vn-mock-config-label">{item.label}</span><small>{item.checked?"Enabled":"Disabled"}</small>
  </button>)}
  <div className="vn-mock-config-card green vn-mock-config-fixed" role="group" aria-label="Auto Submit, always enabled">
-  <span className="vn-mock-config-card-top"><StudentIcon name="test" size={24}/><StudentIcon name="lock" size={20}/></span>
+  <span className="vn-mock-config-card-top"><AspirantIcon name="test" size={24}/><AspirantIcon name="lock" size={20}/></span>
   <span className="vn-mock-config-label">Auto Submit</span><small>Always enabled</small>
  </div>
  </div>
@@ -417,12 +417,12 @@ export default function MockTestSetup(){
  <div className="vn-mock-timer-list">
  {!activeFiles.length&&<p className="sd-muted">Select questions to allocate section time.</p>}
  {activeFiles.map(f=><div className="vn-mock-timer-card" key={f.filename}>
-  <div className="vn-mock-timer-name"><StudentIcon name="book"/><strong>{title(f)}</strong></div>
+  <div className="vn-mock-timer-name"><AspirantIcon name="book"/><strong>{title(f)}</strong></div>
   <div className="vn-mock-timer-controls"><span>Duration</span>
    <div className="vn-mock-time-stepper" role="group" aria-label={"Duration for "+title(f)}>
     <button type="button" aria-label={"Decrease "+title(f)+" duration by 1 minute"} disabled={(minutes[f.filename]||0)<=1||busy} onClick={()=>setMinutes(old=>adjustSectionMinutes(old,activeFiles,duration,f.filename,-1))}><MockExamIcon name="minus"/></button>
     <div className="vn-mock-minute-value" aria-label={(minutes[f.filename]||0)+" minutes"}><strong>{minutes[f.filename]||0}</strong><small>min</small></div>
-    <button type="button" aria-label={"Increase "+title(f)+" duration by 1 minute"} disabled={allocated>=duration||busy||(minutes[f.filename]||0)>=duration} onClick={()=>setMinutes(old=>adjustSectionMinutes(old,activeFiles,duration,f.filename,1))}><StudentIcon name="plus" size={18}/></button>
+    <button type="button" aria-label={"Increase "+title(f)+" duration by 1 minute"} disabled={allocated>=duration||busy||(minutes[f.filename]||0)>=duration} onClick={()=>setMinutes(old=>adjustSectionMinutes(old,activeFiles,duration,f.filename,1))}><AspirantIcon name="plus" size={18}/></button>
    </div>
   </div>
  </div>)}
@@ -435,9 +435,9 @@ export default function MockTestSetup(){
   {allocated===duration&&activeFiles.some(f=>!(minutes[f.filename]>0))&&<p className="sd-muted">Reduce another section’s time to free minutes for unallocated sections.</p>}
  </div>
 </div>}</fieldset></>}
- </div>{step===1&&<><div className="sd-grid sd-stats vn-mock-stats">{cards.map((card,i)=><button type="button" key={card.label} className={"sd-tile vn-mock-edit-card "+card.color} aria-label={"Edit "+card.label+": "+card.value} aria-expanded={editing===i} disabled={busy||!loaded||(i===0&&!limit)||(i===2&&!total)} onClick={()=>openEdit(i)}><small className="vn-mock-pencil" aria-hidden="true">✎</small><strong>{card.value}</strong><StudentIcon name={card.icon}/><span>{card.label}</span></button>)}</div>
+ </div>{step===1&&<><div className="sd-grid sd-stats vn-mock-stats">{cards.map((card,i)=><button type="button" key={card.label} className={"sd-tile vn-mock-edit-card "+card.color} aria-label={"Edit "+card.label+": "+card.value} aria-expanded={editing===i} disabled={busy||!loaded||(i===0&&!limit)||(i===2&&!total)} onClick={()=>openEdit(i)}><small className="vn-mock-pencil" aria-hidden="true">✎</small><strong>{card.value}</strong><AspirantIcon name={card.icon}/><span>{card.label}</span></button>)}</div>
  {selectedCard&&<div className="vn-mock-panel vn-mock-editor" role="group" aria-labelledby="vn-edit-label"><div className="vn-mock-edit-head"><h2 id="vn-edit-label">Edit {selectedCard.label}</h2><button type="button" aria-label="Close editor" onClick={()=>setEditing(null)}>×</button></div><div className="vn-counter"><button type="button" aria-label="Decrease value" onClick={()=>shiftDraft(-1)}>−</button><input aria-label={selectedCard.label} type="number" min={selectedCard.min} max={selectedCard.max} step={selectedCard.integer?1:.01} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")saveEdit();if(e.key==="Escape")setEditing(null);}}/><button type="button" aria-label="Increase value" onClick={()=>shiftDraft(1)}>+</button></div>{editing===3&&numberChoice("Quick values",[0,.25,.5,1],draftValue,v=>setDraft(String(v)))}<p className="sd-muted">{editing===0?"Set the required number of questions. Choose subjects and exact counts manually in the next steps.":editing===2?"Marks per correct answer = total marks ÷ questions.":editing===3?"Deduction per incorrect answer.":"Total exam duration in minutes."}</p><small>Allowed: {selectedCard.min}–{selectedCard.max}</small>{!canSave&&<p className="sd-error" role="status">Enter a valid value within the allowed range and scoring limits.</p>}<div className="vn-step-actions"><button type="button" onClick={()=>setEditing(null)}>Cancel</button><button type="button" className="sd-primary" disabled={!canSave} onClick={saveEdit}>Save</button></div></div>}
  {total>0&&(totalMarks<.5||totalMarks>2000)&&<p className="sd-error">Total marks must be between 0.5 and 2000.</p>}</>}
  {step===3&&<p className="sd-muted">Skipped answers score zero. Only answers received within the active exam time count in cloud marks. Leaving the exam pauses the saved timer.</p>}
- <div className="vn-step-actions">{step>1&&<button disabled={busy} onClick={()=>{setEditing(null);setStep(s=>s-1);window.scrollTo(0,0);}}>Back</button>}{step<3?<button className="sd-primary" onClick={()=>{setStep(s=>s+1);window.scrollTo(0,0);}} disabled={busy||!configValid||editing!==null||(step===2&&(!chosen.length||maxQuestions(chosen)<target))}>Next <StudentIcon name="arrow"/></button>:<button className="sd-primary" disabled={!valid||busy||editing!==null} onClick={start}><StudentIcon name="play"/>{busy?"Starting…":"Start Mock"}</button>}</div></section></main>;
+ <div className="vn-step-actions">{step>1&&<button disabled={busy} onClick={()=>{setEditing(null);setStep(s=>s-1);window.scrollTo(0,0);}}>Back</button>}{step<3?<button className="sd-primary" onClick={()=>{setStep(s=>s+1);window.scrollTo(0,0);}} disabled={busy||!configValid||editing!==null||(step===2&&(!chosen.length||maxQuestions(chosen)<target))}>Next <AspirantIcon name="arrow"/></button>:<button className="sd-primary" disabled={!valid||busy||editing!==null} onClick={start}><AspirantIcon name="play"/>{busy?"Starting…":"Start Mock"}</button>}</div></section></main>;
 }

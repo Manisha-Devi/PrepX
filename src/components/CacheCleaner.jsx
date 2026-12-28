@@ -1,4 +1,4 @@
-import {revokeStoredStudentSession} from "../services/studentStudyApi";
+import {revokeStoredAspirantSession} from "../services/aspirantStudyApi";
 import React, { useState, useEffect } from 'react';
 import dataManager from '../utils/dataManager';
 
@@ -145,7 +145,7 @@ const CacheCleaner = ({ onDataChange, onAlert, onConfirm }) => {
       // Clear localStorage
       const localStorageCount = localStorage.length;
       try {
-        await revokeStoredStudentSession().catch(()=>{});
+        await revokeStoredAspirantSession().catch(()=>{});
       localStorage.clear();
         console.log(`✅ localStorage cleared (${localStorageCount} items removed)`);
       } catch (localError) {

@@ -1,19 +1,19 @@
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
-import StudentIcon from "../components/StudentIcon";
-import {StudentHeader} from "../components/StudentNavigation";
+import AspirantIcon from "../components/AspirantIcon";
+import {AspirantHeader} from "../components/AspirantNavigation";
 import React,{useEffect,useState} from "react";
 import {Link,Navigate,useNavigate} from "react-router-dom";
-import {studentToken,studyRequest,loadSavedQuestions} from "../services/studentStudyApi";
+import {aspirantToken,studyRequest,loadSavedQuestions} from "../services/aspirantStudyApi";
 import dataManager from "../utils/dataManager";
-import {sessionFingerprint} from "../services/studentStudyApi";
-import "./StudentAccount.css";
-import "./StudentDashboard.css";
+import {sessionFingerprint} from "../services/aspirantStudyApi";
+import "./AspirantAccount.css";
+import "./AspirantDashboard.css";
 import "./WrongQuestionsPage.css";
 import "./BookmarksPage.css";
 
 export default function BookmarksPage(){
  const [items,setItems]=useState([]),[total,setTotal]=useState(0),[busy,setBusy]=useState(true),[error,setError]=useState(""),[search,setSearch]=useState(""),[level,setLevel]=useState("all"),[dark,setDark]=useState(false),[selected,setSelected]=useState([]);
- const token=studentToken();
+ const token=aspirantToken();
  const navigate=useNavigate();
  const [starting,setStarting]=useState(false),[refresh,setRefresh]=useState(0),[loadFailed,setLoadFailed]=useState(false);
  useEffect(()=>{
@@ -43,28 +43,28 @@ export default function BookmarksPage(){
   try{
    const fingerprint=await sessionFingerprint(token);
    const recovered=await studyRequest("saved-practice",{source:"bookmarks",questionIds},token);
-   if(!fingerprint||studentToken()!==token)throw new Error("Student session changed");
+   if(!fingerprint||aspirantToken()!==token)throw new Error("Aspirant session changed");
    const questions=recovered.questions;
    if(!Array.isArray(questions)||questions.length!==questionIds.length)throw new Error("Incomplete question response");
    for(const [key,value] of [["practiceMode",true],["retryMode",false],["enableDrawing",false],["quizTime",questions.length]]){
     if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save practice settings");
    }
-   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint}))throw new Error("Could not save practice quiz");
+   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice quiz");
    navigate("/exam");
   }catch(e){window.alert(e.message);}finally{setStarting(false);}
  };
  const allSelected=filtered.length>0&&filtered.every(r=>selected.includes(r.questionId));
  return <main className={"vn-account vn-wrong "+(dark?"vn-dark":"")}>
- <StudentHeader title="Bookmarks" icon="bookmark" dark={dark} onTheme={()=>setDark(v=>!v)}/>
+ <AspirantHeader title="Bookmarks" icon="bookmark" dark={dark} onTheme={()=>setDark(v=>!v)}/>
  <section className="vn-panel">
- <div className="vn-wrong-stats">{[[total,"Saved","blue"],[subjects,"Subjects","purple"],[topics,"Topics","green"]].map(([n,label,color])=><div key={label} className={color}><strong>{n}</strong><StudentIcon name={label==="Saved"?"bookmark":label==="Subjects"?"book":label==="Topics"?"grid":label==="Mastered"?"target":label==="To Practice"?"play":"wrong"}/><small>{label}</small></div>)}</div>
+ <div className="vn-wrong-stats">{[[total,"Saved","blue"],[subjects,"Subjects","purple"],[topics,"Topics","green"]].map(([n,label,color])=><div key={label} className={color}><strong>{n}</strong><AspirantIcon name={label==="Saved"?"bookmark":label==="Subjects"?"book":label==="Topics"?"grid":label==="Mastered"?"target":label==="To Practice"?"play":"wrong"}/><small>{label}</small></div>)}</div>
  <label>Search questions<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Subject, topic or question"/></label>
  <div className="vn-wrong-filters">{[["all","All"],["0","Easy"],["1","Medium"],["2","Hard"]].map(([v,label])=><button key={v} aria-pressed={level===v} onClick={()=>setLevel(v)}>{label}</button>)}</div>
  {busy?<LoadingState label="Loading saved questions…"/>:loadFailed?<ErrorState message={error} onRetry={()=>setRefresh(n=>n+1)}/>:<>{error&&<ErrorState message={error}/>} 
  <label className="vn-wrong-select"><input type="checkbox" checked={allSelected} onChange={()=>setSelected(old=>allSelected?old.filter(id=>!filtered.some(r=>r.questionId===id)):[...new Set([...old,...filtered.map(r=>r.questionId)])])}/> Select all ({selected.length} selected)</label>
  {!filtered.length&&<EmptyState title="No matching saved questions." description={items.length?"Try different search or difficulty filters.":"Your study records will appear here as you practice."} action={items.length?"Clear filters":"Start practice"} onAction={()=>{setSearch("");setLevel("all");}} to={items.length?undefined:"/"}/>}
  {filtered.map(r=><article key={r.questionId} className="vn-wrong-card">
- <div className="vn-wrong-head"><label><input type="checkbox" checked={selected.includes(r.questionId)} onChange={()=>toggle(r.questionId)}/> {r.question?.topic||r.question?.section||"Question"}</label><button type="button" onClick={()=>remove(r.questionId)} aria-label="Remove bookmark"><StudentIcon name="bookmark" size={16}/> Saved</button></div>
+ <div className="vn-wrong-head"><label><input type="checkbox" checked={selected.includes(r.questionId)} onChange={()=>toggle(r.questionId)}/> {r.question?.topic||r.question?.section||"Question"}</label><button type="button" onClick={()=>remove(r.questionId)} aria-label="Remove bookmark"><AspirantIcon name="bookmark" size={16}/> Saved</button></div>
  <div className="vn-question-meta">{r.savedAt&&<span>Saved {new Date(r.savedAt).toLocaleDateString("en-IN")}</span>}<span>{r.question?.subject||r.question?.section||"General"}</span><span className={"vn-level level-"+r.question?.level}>{["Easy","Medium","Hard"][r.question?.level]||"Unknown"}</span></div><p className="vn-question-text">{r.question?.question||"Original question unavailable"}</p>
  {r.question&&<details><summary>Show Answer</summary>{r.question.options.map((o,i)=><div key={i} className={i===r.question.answer?"vn-correct":""}>{String.fromCharCode(65+i)}. {o}</div>)}{r.question.explanation&&<p className="vn-explanation">{r.question.explanation}</p>}</details>}
  </article>)}

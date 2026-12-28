@@ -1,6 +1,6 @@
 import {indexQuizImages,injectQuizImages} from "../utils/quizImages";
-import StudentBookmark from "../components/StudentBookmark";
-import {studentToken,sessionFingerprint,startHistoryRetake,studyRequest,loadStudy} from "../services/studentStudyApi";
+import AspirantBookmark from "../components/AspirantBookmark";
+import {aspirantToken,sessionFingerprint,startHistoryRetake,studyRequest,loadStudy} from "../services/aspirantStudyApi";
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -459,7 +459,7 @@ function ResultPage() {
                       key={`${actualIndex}-${currentFilter}`}
                       question={currentQuestion}
                       injectImageSources={injectImageSources}
-                      bookmarkControl={<StudentBookmark questionId={currentQuestion.questionId} iconOnly />}
+                      bookmarkControl={<AspirantBookmark questionId={currentQuestion.questionId} iconOnly />}
                       index={actualIndex}
                       userAnswer={answers[actualIndex]}
                       reviewMarked={reviewMarks[actualIndex]}
@@ -506,7 +506,7 @@ function ResultPage() {
           <button type="button" className="btn-primary" onClick={async () => {
             try {
               if(mock){
-                const owner=studentToken();
+                const owner=aspirantToken();
                 if(!window.confirm("Start a fresh mock with the original questions and time?"))return;
                 const recovered=await studyRequest("history/"+encodeURIComponent(mock.attemptId),undefined,owner);
                 if(await startHistoryRetake(recovered,owner))navigate('/exam',{replace:true});
@@ -518,9 +518,9 @@ function ResultPage() {
                 return;
               }
               const previousMeta=await dataManager.getExamData('examMeta');
-              const owner=studentToken(),fingerprint=owner?await sessionFingerprint(owner):null;
-              const accountRetake=!!(previousMeta?.studentAttemptId&&fingerprint&&previousMeta.studentSession===fingerprint&&studentToken()===owner);
-              if(accountRetake){const study=await loadStudy();if(!study.history.some(r=>r.attemptId===previousMeta.studentAttemptId))throw new Error('Original result is not yet synced. Open Quiz History and retry after sync.');}
+              const owner=aspirantToken(),fingerprint=owner?await sessionFingerprint(owner):null;
+              const accountRetake=!!(previousMeta?.aspirantAttemptId&&fingerprint&&previousMeta.aspirantSession===fingerprint&&aspirantToken()===owner);
+              if(accountRetake){const study=await loadStudy();if(!study.history.some(r=>r.attemptId===previousMeta.aspirantAttemptId))throw new Error('Original result is not yet synced. Open Quiz History and retry after sync.');}
               const cleared = await Promise.all([
                 ...['examState', 'examMeta'].map(key => dataManager.deleteExamData(key)),
                 ...['examAnswers', 'reviewMarks', 'retryAnswers', 'retryCompleted',
@@ -532,8 +532,8 @@ function ResultPage() {
                 if (!saved) throw new Error('Could not save shuffled quiz.');
               }
               if(accountRetake){
-                if(studentToken()!==owner)throw new Error('Student session changed.');
-                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),studentAttemptId:crypto.randomUUID(),studentVersion:0,studentSession:fingerprint,retakeOf:previousMeta.studentAttemptId,examName:previousMeta.examName,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
+                if(aspirantToken()!==owner)throw new Error('Aspirant session changed.');
+                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint,retakeOf:previousMeta.aspirantAttemptId,examName:previousMeta.examName,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
               }
               navigate('/exam', { replace: true });
             } catch (error) {

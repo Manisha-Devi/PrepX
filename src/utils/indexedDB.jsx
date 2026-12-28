@@ -1,9 +1,10 @@
+import {migrateAspirantExamRecords} from "./aspirantMigration.js";
 // src/utils/indexedDB.js
 
 // Open the IndexedDB database
 export const openDb = () => {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("quizDatabase", 4);
+    const request = indexedDB.open("quizDatabase", 5);
 
     request.onblocked = () => reject(new Error("Local database upgrade blocked; close other app tabs."));
     request.onerror = (event) => {
@@ -32,6 +33,7 @@ export const openDb = () => {
       index(images, "by_json_file", "jsonFileName", false);
       index(images, "by_image_name", "imageName", false);
       for (const name of ["examData", "userSettings", "examResults"]) ensure(name, "id");
+      if(event.oldVersion<5)migrateAspirantExamRecords(tx.objectStore("examData"),tx);
     };
   });
 };
@@ -315,7 +317,7 @@ export async function acknowledgePracticeRecord(key,fingerprint,id,version){
    const req=store.get("examMeta");
    req.onsuccess=()=>{
     const meta=req.result?.data;
-    if(meta?.studentAttemptId===id&&meta.studentSession===fingerprint&&(meta.studentVersion||0)<version)store.put({id:"examMeta",data:{...meta,studentVersion:version}});
+    if(meta?.aspirantAttemptId===id&&meta.aspirantSession===fingerprint&&(meta.aspirantVersion||0)<version)store.put({id:"examMeta",data:{...meta,aspirantVersion:version}});
     store.delete(key);
    };
   });
@@ -331,7 +333,7 @@ export async function commitLocalSubmission(key,snapshot,fingerprint,id,{answers
    const req=store.get("examMeta");
    req.onsuccess=()=>{
     const meta=req.result?.data;
-    if(meta?.studentAttemptId!==id||meta.studentSession!==fingerprint){tx.abort();return;}
+    if(meta?.aspirantAttemptId!==id||meta.aspirantSession!==fingerprint){tx.abort();return;}
     store.put({id:key,data:snapshot});
     store.put({id:"examMeta",data:{...meta,localCompletedAt:Date.now()}});
     results.put({id:"examAnswers",data:answers});results.put({id:"reviewMarks",data:review});

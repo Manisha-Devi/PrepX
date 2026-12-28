@@ -26,10 +26,10 @@ jobs:
           name: dependency-security-audit
           path: npm-audit-*.json
       - run: npm run build
-      - run: node --test tests/indexedDBMigration.test.mjs tests/studentRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs tests/productionRelease.test.mjs tests/brand.test.mjs
+      - run: node --test tests/indexedDBMigration.test.mjs tests/aspirantRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs tests/productionRelease.test.mjs tests/brand.test.mjs
       - run: npm install --no-save --package-lock=false --legacy-peer-deps playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - name: Run student visual smoke
+      - name: Run aspirant visual smoke
         run: |
           openssl req -x509 -newkey rsa:2048 -sha256 -nodes -keyout /tmp/vn-test-key.pem -out /tmp/vn-test-cert.pem -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
           export VN_TEST_TLS_KEY=/tmp/vn-test-key.pem VN_TEST_TLS_CERT=/tmp/vn-test-cert.pem
@@ -37,17 +37,17 @@ jobs:
           PREVIEW_PID=$!
           trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
           for n in $(seq 1 30); do curl -kfsS https://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
-          node tests/studentVisualSmoke.mjs
+          node tests/aspirantVisualSmoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: student-visual-smoke
+          name: aspirant-visual-smoke
           path: visual-smoke/
 
       - name: Checkout tested backend for real integration
         uses: actions/checkout@v4
         with:
-          ref: be17ca8aaa3436b4fd1baf915ec14426e4b31e1f
+          ref: 68c58af5398c9207080110293843c7433697997c
           path: phase10-backend
       - run: npm ci --prefix phase10-backend
       - name: Build local integration bundle and run actual HTTPS E2E

@@ -90,7 +90,7 @@
  @keyframes vn-fullscreen-reveal { from {opacity:0;transform:translateX(5px);} to {opacity:1;transform:translateX(0);} }
 }
 
-/* UI feedback and keyboard/mobile refinements, scoped to student and guest hubs. */
+/* UI feedback and keyboard/mobile refinements, scoped to aspirant and guest hubs. */
 .vn-stat-skeleton{display:inline-block;width:1.8em;height:.8em;border-radius:5px;background:currentColor;opacity:.15;vertical-align:middle}
 .vn-startup>.vn-feedback{width:min(280px,80vw)}
 .App>:is(.sd,.vn-account,.server-data-page) :is(button,a,input,select,summary):focus-visible{outline:2px solid #6355ca;outline-offset:2px}

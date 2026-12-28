@@ -1,5 +1,5 @@
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
-import StudentBookmark from "../components/StudentBookmark";
+import AspirantBookmark from "../components/AspirantBookmark";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {indexQuizImages,injectQuizImages} from "../utils/quizImages";
@@ -8,7 +8,7 @@ import QuestionViewer from '../components/QuestionViewer';
 import QuestionNavigator from '../components/QuestionNavigator';
 import DrawingOverlay from '../components/DrawingOverlay';
 import dataManager from '../utils/dataManager';
-import {createProgressSync,studentToken,sessionFingerprint,studyRequest,queuePracticeSubmission,retryPracticeSubmission,pauseMockOnExit} from "../services/studentStudyApi";
+import {createProgressSync,aspirantToken,sessionFingerprint,studyRequest,queuePracticeSubmission,retryPracticeSubmission,pauseMockOnExit} from "../services/aspirantStudyApi";
 import '../styles/ExamPage.css';
 import { storeData, getData, openDb } from '../utils/indexedDB';
 
@@ -146,8 +146,8 @@ function ExamPage() {
         dataManager.getExamData('examMeta')
       ]);
 
-      if(savedMeta?.studentAttemptId&&savedMeta.studentSession!==await sessionFingerprint()){alert('Sign in with the original session to recover this quiz.');navigate('/login',{replace:true});return;}
-      if(savedMeta?.studentAttemptId&&savedMeta.localCompletedAt){navigate("/result",{replace:true});return;}
+      if(savedMeta?.aspirantAttemptId&&savedMeta.aspirantSession!==await sessionFingerprint()){alert('Sign in with the original session to recover this quiz.');navigate('/login',{replace:true});return;}
+      if(savedMeta?.aspirantAttemptId&&savedMeta.localCompletedAt){navigate("/result",{replace:true});return;}
       // Use saved state or create new
 
       setQuestions(quizData);
@@ -175,8 +175,8 @@ function ExamPage() {
       if(restoredMeta.mock){
         // Reload/return must use the server's current deadline and saved section clocks.
         try{
-          const owner=studentToken(),fingerprint=await sessionFingerprint(owner);
-          if(!owner||fingerprint!==restoredMeta.mock.session)throw new Error("Student session changed");
+          const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
+          if(!owner||fingerprint!==restoredMeta.mock.session)throw new Error("Aspirant session changed");
           const recovered=await studyRequest("mock-resume/"+encodeURIComponent(restoredMeta.mock.attemptId),undefined,owner);
           if(recovered.record){await dataManager.setExamResults("mockCloud:"+restoredMeta.mock.attemptId,recovered.record);navigate("/history",{replace:true});return;}
           const p=recovered.progress,remoteQuestions=recovered.questions;
@@ -193,8 +193,8 @@ function ExamPage() {
         restoredMeta.quizSettings={practiceMode:!!practiceMode,quizTime:Math.max(1,Math.min(300,Math.trunc(Number(quizTime)||60))),retryMode:!!retryMode,enableDrawing:!!enableDrawing,shuffleAnswerOptions:!!(await dataManager.getUserSetting("shuffleAnswerOptions",false))};
       }
       await dataManager.setExamData('examMeta', restoredMeta);
-      if (restoredMeta.studentAttemptId && studentToken() && restoredMeta.studentSession === await sessionFingerprint()) {
-        cloudSync.current=createProgressSync(restoredMeta.studentAttemptId,quizData.map(q=>q.questionId),restoredMeta.studentVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings,restoredMeta.retakeOf,restoredMeta.examName);
+      if (restoredMeta.aspirantAttemptId && aspirantToken() && restoredMeta.aspirantSession === await sessionFingerprint()) {
+        cloudSync.current=createProgressSync(restoredMeta.aspirantAttemptId,quizData.map(q=>q.questionId),restoredMeta.aspirantVersion||0,quizData.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),restoredMeta.quizSettings,restoredMeta.retakeOf,restoredMeta.examName);
       }
       mockVersion.current=restoredMeta.mock?.serverVersion||0;
       setExamMeta(restoredMeta);
@@ -461,7 +461,7 @@ function ExamPage() {
   useEffect(() => {
     const saveExamState = async () => {
       try {
-        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.studentAttemptId }))setSyncStatus('Local storage failed — do not close this quiz');
+        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.aspirantAttemptId }))setSyncStatus('Local storage failed — do not close this quiz');
       } catch (error) {
         console.error('Error saving exam state:', error);
       }
@@ -489,7 +489,7 @@ function ExamPage() {
         if(!active)return;
         if(error.status===409||error.message==="Reload saved progress before syncing"){setSyncStatus('Conflict — local progress retained');return;}
         if(error.status&&error.status<500&&error.status!==429){setSyncStatus('Sync blocked — local progress retained');return;}
-        if(error.message==="Student session changed"){setSyncStatus('Session changed — local progress retained');return;}
+        if(error.message==="Aspirant session changed"){setSyncStatus('Session changed — local progress retained');return;}
         setSyncStatus('Not synced — retry pending');
         retry=setTimeout(save,delay);delay=Math.min(delay*2,60000);
       }finally{running=false;}
@@ -604,11 +604,11 @@ function ExamPage() {
   const activeMockWindow=()=>examMeta.mock?.sectionClock?examMeta.mock.windows[currentClock()?.active]:examMeta.mock?.windows?.find(w=>Date.now()-examMeta.startedAt>=w.from*60000&&Date.now()-examMeta.startedAt<w.to*60000);
   const mockQuestionAllowed=()=>!switchPending.current&&(!examMeta.mock?.windows||!!(activeMockWindow()&&current>=activeMockWindow().start&&current<activeMockWindow().end));
   const syncMock=(submit=false,targetIndex=null,pause=false)=>{
-    const mock=examMeta.mock,owner=studentToken();
+    const mock=examMeta.mock,owner=aspirantToken();
     if(!mock)return Promise.resolve(null);
     const payload={attemptId:mock.attemptId,answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),reviewFlags:questions.map((_,i)=>!!review[i]),currentIndex:targetIndex??current,submit,...(pause?{pause:true}:{}),...(mock.windows?{sourceSection:sectionOf(mock.windows,current),switchSection:targetIndex!==null}: {})};
     const job=mockQueue.current.then(async()=>{
-      if(!owner||mock.session!==await sessionFingerprint(owner)||studentToken()!==owner)throw new Error("Student session changed");
+      if(!owner||mock.session!==await sessionFingerprint(owner)||aspirantToken()!==owner)throw new Error("Aspirant session changed");
       const result=await studyRequest("mock-progress",{...payload,version:mockVersion.current},owner);
       if(result.progress){
         mockVersion.current=result.progress.version;
@@ -695,18 +695,18 @@ function ExamPage() {
     }
   },[examReady,examMeta,current,timeLeft]);
 
-  const finalizeStudentPractice = async () => {
+  const finalizeAspirantPractice = async () => {
     if(examMeta.mock){const result=await syncMock(true);if(!result?.record)throw new Error("Mock submission not confirmed");return;}
-    if(!examMeta.studentAttemptId)return;
-     if(!cloudSync.current){const error=new Error("Student session changed");error.localQueueFailure=true;throw error;}
-    const owner=studentToken();
-    if(!owner || examMeta.studentSession!==await sessionFingerprint(owner)){const error=new Error("Student session changed");error.localQueueFailure=true;throw error;}
+    if(!examMeta.aspirantAttemptId)return;
+     if(!cloudSync.current){const error=new Error("Aspirant session changed");error.localQueueFailure=true;throw error;}
+    const owner=aspirantToken();
+    if(!owner || examMeta.aspirantSession!==await sessionFingerprint(owner)){const error=new Error("Aspirant session changed");error.localQueueFailure=true;throw error;}
     clearTimeout(pendingSyncTimer.current);
-    const snapshot={...(examMeta.examName?{examName:examMeta.examName}:{}),...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.studentVersion||0};
+    const snapshot={...(examMeta.examName?{examName:examMeta.examName}:{}),...(examMeta.retakeOf?{retakeOf:examMeta.retakeOf}:{}),...(examMeta.quizSettings?{quizSettings:examMeta.quizSettings}:{}),questionIds:questions.map(q=>q.questionId),answers:questions.map((_,i)=>Number.isInteger(answers[i])?answers[i]:null),currentIndex:current,optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),reviewFlags:questions.map((_,i)=>!!review[i]),fiftyFiftyFlags:questions.map((_,i)=>!!fiftyFiftyUsed[i]),hiddenOptions:questions.map((_,i)=>Array.isArray(fiftyFiftyUsed[i])?fiftyFiftyUsed[i]:null),version:(await dataManager.getExamData("examMeta"))?.aspirantVersion||0};
     // Queue must commit before we can report a local submission.
-    try{await queuePracticeSubmission(examMeta.studentAttemptId,snapshot,owner,{answers,review});}
+    try{await queuePracticeSubmission(examMeta.aspirantAttemptId,snapshot,owner,{answers,review});}
     catch(error){error.localQueueFailure=true;throw error;}
-    await retryPracticeSubmission(examMeta.studentAttemptId,owner);
+    await retryPracticeSubmission(examMeta.aspirantAttemptId,owner);
   };
 
   const handleSubmit = useCallback(async (auto = false) => {
@@ -719,8 +719,8 @@ function ExamPage() {
     if(submitting.current)return;
     submitting.current=true;
     try {
-      if(!examMeta.studentAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
-      try { await finalizeStudentPractice(); }
+      if(!examMeta.aspirantAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
+      try { await finalizeAspirantPractice(); }
       catch(error) {
         if(error.localQueueFailure)throw error;
         window.alert("Local result saved. Cloud history could not be confirmed.");
@@ -864,8 +864,8 @@ function ExamPage() {
     setShowSubmitModal(false);
 
     try {
-      if(!examMeta.studentAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
-      try { await finalizeStudentPractice(); }
+      if(!examMeta.aspirantAttemptId&&!await dataManager.saveLocalResult(answers,review))throw new Error("Local result could not be saved");
+      try { await finalizeAspirantPractice(); }
       catch(error) {
         if(error.localQueueFailure)throw error;
         window.alert("Local result saved. Cloud history could not be confirmed.");
@@ -1040,7 +1040,7 @@ function ExamPage() {
                 {syncStatus&&<small role="status" style={{position:"absolute",width:1,height:1,padding:0,margin:-1,overflow:"hidden",clipPath:"inset(50%)",whiteSpace:"nowrap",border:0}}>{syncStatus}</small>}
                 <QuestionViewer
                   question={q}
-                  bookmarkControl={<StudentBookmark questionId={q.questionId} iconOnly />}
+                  bookmarkControl={<AspirantBookmark questionId={q.questionId} iconOnly />}
                   currentIndex={current}
                   answer={answers[current]}
                   reviewMarked={review[current]}
