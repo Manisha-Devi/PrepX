@@ -2,21 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {once} from "node:events";
-import {createStudentAuthRouter} from "../server/studentAuth.js";
+import {createAspirantAuthRouter} from "../server/aspirantAuth.js";
 import {assignQuestionIds} from "../server/questionBank.js";
-test("student practice lifecycle, bookmark isolation and version conflicts",async()=>{
+test("aspirant practice lifecycle, bookmark isolation and version conflicts",async()=>{
  let data=Object.fromEntries(["users","sessions","settings","quizHistory","questionProgress","bookmarks","wrongQuestions","revision","activeExams","dailyActivity","sync"].map(k=>[k,{}]));
  const db={read:async()=>structuredClone(data),transact:async fn=>{const draft=structuredClone(data);const result=await fn(draft);data=draft;return result;}};
  const [question]=assignQuestionIds([{question:"Test",options:["A","B","C","D"],answer:0,section:"Test"}],"test-bank");
  const questionId=question.questionId;
  assert.ok(questionId.length>128,"Exercise a real generated bank ID");
  const lookupQuestions=async(ids,images=false)=>{const questions=ids.map(id=>id===questionId?question:null);return images?{questions,fileImageMap:{"Test.json":{"sample.png":"data:image/png;base64,dGVzdA=="}}}:questions;};
- const app=express();app.use(express.json());app.use("/auth",createStudentAuthRouter(db,{lookupQuestions}));
+ const app=express();app.use(express.json());app.use("/auth",createAspirantAuthRouter(db,{lookupQuestions}));
  const server=app.listen(0,"127.0.0.1");await once(server,"listening");
  const base="http://127.0.0.1:"+server.address().port+"/auth/";
  const request=(path,body,token)=>fetch(base+path,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
  try{
-  const register=async email=>{const r=await request("register",{name:"Student",email,password:"long-test-password"});assert.equal(r.status,201);return (await r.json()).token;};
+  const register=async email=>{const r=await request("register",{name:"Aspirant",email,password:"long-test-password"});assert.equal(r.status,201);return (await r.json()).token;};
   const a=await register("a@example.com"),b=await register("b@example.com");
   assert.equal((await request("bookmarks",{questionId:questionId,saved:true},a)).status,204);
   assert.equal((await (await request("bookmarks",undefined,b)).json()).total,0);

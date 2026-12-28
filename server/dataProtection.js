@@ -5,7 +5,7 @@ import {Writable} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {buildBackup} from "./backup.js";
 import {createQuestionBankService,normalizeFilename} from "./questionBank.js";
-import {decodeStudentData} from "./studentDatabase.js";
+import {decodeAspirantData} from "./aspirantDatabase.js";
 import {atomicPrivateWrite,readRegular,safeEntry,decryptBackup,saveEncryptedBackup,MAX_BACKUP_BYTES} from "./protectedBackup.js";
 
 export async function validateQuestionBankDirectory(assetDirectory,resourceDirectory){
@@ -59,13 +59,13 @@ export async function restoreEncryptedBackup({source,destination,kind,key}){
  const stage=await fs.mkdtemp(path.join(path.dirname(destination),".vn-restore-"));
  try{
   await fs.chmod(stage,0o700);
-  if(kind==="students"){
-   const data=decodeStudentData(bytes);
+  if(kind==="aspirants"||kind==="students"){
+   const data=decodeAspirantData(bytes);
    // Rollback must not resurrect revoked sessions or previously used reset links.
    data.sessions={};
    for(const user of Object.values(data.users)){if(user&&typeof user==="object"){delete user.verifyToken;delete user.resetToken;}}
-   await atomicPrivateWrite(path.join(stage,"students.json"),Buffer.from(JSON.stringify(data,null,2)+"\n"));
-   await atomicPrivateWrite(path.join(stage,".students-initialized"),Buffer.from("schema=1\n"));
+   await atomicPrivateWrite(path.join(stage,"aspirants.json"),Buffer.from(JSON.stringify(data,null,2)+"\n"));
+   await atomicPrivateWrite(path.join(stage,".aspirants-initialized"),Buffer.from("schema=1\n"));
   }else if(kind==="question-bank"){
    const budget={remaining:512*1024*1024};
    for(const entry of await parseBankArchive(bytes)){

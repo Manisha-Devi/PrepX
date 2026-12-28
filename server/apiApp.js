@@ -3,7 +3,7 @@ import {createMonitoring,monitoringAdmin} from "./monitoring.js";
 import {sendPublicJson} from "./apiPerformance.js";
 import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
 
-export function createApiApp({questionBank,studentRouter,backupHandler,env=process.env,maxSelection=10000,ready=()=>({ok:false,release:null}),monitor=createMonitoring({env})}) {
+export function createApiApp({questionBank,aspirantRouter,backupHandler,env=process.env,maxSelection=10000,ready=()=>({ok:false,release:null}),monitor=createMonitoring({env})}) {
   const app = express();
   app.use((req,res,next)=>req.path.startsWith("/api/")?monitor.middleware(req,res,next):next());
   const hops = env.TRUST_PROXY_HOPS;
@@ -41,7 +41,7 @@ export function createApiApp({questionBank,studentRouter,backupHandler,env=proce
   app.use("/api",generalLimit);
   app.get("/api/admin/monitor",rateLimit({max:20}),monitoringAdmin(env),(_req,res)=>res.json(monitor.snapshot()));
   
-  if (studentRouter) app.use("/api/auth",normalJson,(req,res,next)=>req.method==="POST"?validateJsonBody(req,res,next):next(),studentRouter);
+  if (aspirantRouter) app.use("/api/auth",normalJson,(req,res,next)=>req.method==="POST"?validateJsonBody(req,res,next):next(),aspirantRouter);
   
   app.get("/api/health", (_request, response) => {
     response.set("Cache-Control", "no-store");

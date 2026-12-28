@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import {openStudentDatabase} from "../server/studentDatabase.js";
+import {openAspirantDatabase} from "../server/aspirantDatabase.js";
 import {createQuestionBankService} from "../server/questionBank.js";
 import {decryptBackup} from "../server/protectedBackup.js";
 const key="ab".repeat(32);
 const sample={question:"Original",options:["A","B"],answer:0,level:0,explanation:"Explanation"};
 async function temp(fn){const root=await fs.mkdtemp(path.join(os.tmpdir(),"vn-optimization-"));try{await fn(root);}finally{await fs.rm(root,{recursive:true,force:true});}}
 test("scoped reads and indexes are detached, isolated and reflect committed writes only",()=>temp(async root=>{
- const db=await openStudentDatabase(root,{key});
+ const db=await openAspirantDatabase(root,{key});
  let leakedDraft;
  await db.transact(d=>{
   d.users.a={id:"a",email:"a@example.test",name:"A"};
@@ -37,9 +37,9 @@ test("scoped reads and indexes are detached, isolated and reflect committed writ
  assert.equal((await db.findUserByEmail("new@example.test")).id,"a");
  assert.equal((await db.readSession("s1")).session,undefined);
  assert.deepEqual(Object.keys(await db.readDevices("a")),["s3"]);
- const archive=await db.backup(),saved=JSON.parse(decryptBackup(await fs.readFile(archive),"students",key).toString("utf8"));
+ const archive=await db.backup(),saved=JSON.parse(decryptBackup(await fs.readFile(archive),"aspirants",key).toString("utf8"));
  assert.deepEqual(saved,await db.read());
- const reopened=await openStudentDatabase(root,{key});assert.deepEqual(await reopened.read(),saved);
+ const reopened=await openAspirantDatabase(root,{key});assert.deepEqual(await reopened.read(),saved);
 }));
 test("question cache avoids reparsing and isolates returned data; external changes, deletion and import invalidate",()=>temp(async root=>{
  const bank=createQuestionBankService({assetDirectory:root});

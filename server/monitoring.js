@@ -41,7 +41,7 @@ function summarize(s){
 }
 export function createMonitoring({env={},now=Date.now,clock=()=>performance.now(),emit=line=>console.log(line),runtime=()=>({memory:process.memoryUsage(),cpu:process.cpuUsage(),uptimeSeconds:process.uptime()})}={}){
  const config=monitoringConfig(env),startedAt=now(),buckets=new Map(),alerts=new Map();
- const backups=Object.fromEntries(["students","question-bank"].map(k=>[k,{state:"not-configured",enabled:false,lastSuccessAt:null,lastFailureAt:null,lastDurationMs:null,failures:0}]));
+ const backups=Object.fromEntries(["aspirants","question-bank"].map(k=>[k,{state:"not-configured",enabled:false,lastSuccessAt:null,lastFailureAt:null,lastDurationMs:null,failures:0}]));
  let database={state:"not-configured"},activeRequests=0,totalRequests=0,totalErrors=0,totalAborted=0,totalApplicationErrors=0,previousCpu=null,previousTime=null,cpuPct=null;
  function log(event,fields={}){try{emit(JSON.stringify({timestamp:new Date(now()).toISOString(),event,...fields}));}catch{/* Telemetry must never interrupt an API response or committed write. */}}
  function prune(){const minute=Math.floor(now()/60000);for(const k of buckets.keys())if(k<minute-4||k>minute)buckets.delete(k);return minute;}

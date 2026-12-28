@@ -6,8 +6,8 @@ import path from "node:path";
 import {once} from "node:events";
 import {createMonitoring,routeLabel,monitoringConfig} from "../server/monitoring.js";
 import {createApiApp} from "../server/apiApp.js";
-import {openStudentDatabase} from "../server/studentDatabase.js";
-import {createStudentAuthRouter} from "../server/studentAuth.js";
+import {openAspirantDatabase} from "../server/aspirantDatabase.js";
+import {createAspirantAuthRouter} from "../server/aspirantAuth.js";
 const token="m".repeat(48),importToken="i".repeat(48);
 test("admin-only telemetry, bounded route labels, redacted logs and request tracing",async()=>{
  const lines=[],env={MONITOR_ADMIN_TOKEN:token,QUESTION_BANK_ADMIN_TOKEN:importToken,MONITOR_LOG_ALL:"true",CORS_ORIGINS:"https://quiz.example"};
@@ -47,17 +47,17 @@ test("minute histogram, alert cooldown/recovery, process sample and backup state
  assert.equal(lines.filter(x=>x.name==="api_error_rate").length,1);
  time+=11000;elapsed+=11000;cpu+=8000000;m.evaluate();
  assert.equal(lines.filter(x=>x.name==="api_error_rate").length,2);assert.ok(m.snapshot().runtime.cpuPctOneCore>=50);
- m.configureBackup("students","pending");
- await assert.rejects(m.backupTask("students",async()=>{throw Error("secret-file")})());
+ m.configureBackup("aspirants","pending");
+ await assert.rejects(m.backupTask("aspirants",async()=>{throw Error("secret-file")})());
  await m.sample({health:async()=>({state:"unhealthy"})});assert.ok(m.snapshot().alerts.some(x=>x.name==="database_health"));
- assert.equal(m.snapshot().backups.students.failures,1);
- await m.backupTask("students",async()=>"/secret-backup-file")();
+ assert.equal(m.snapshot().backups.aspirants.failures,1);
+ await m.backupTask("aspirants",async()=>"/secret-backup-file")();
  await m.sample({health:async()=>({state:"healthy",databaseBytes:123})});
- assert.equal(m.snapshot().backups.students.state,"healthy");
- assert.ok(lines.some(x=>x.name==="backup_failed_students"&&x.state==="recovered"));
+ assert.equal(m.snapshot().backups.aspirants.state,"healthy");
+ assert.ok(lines.some(x=>x.name==="backup_failed_aspirants"&&x.state==="recovered"));
  assert.ok(lines.some(x=>x.name==="database_health"&&x.state==="recovered"));
  time+=3600001;m.evaluate();assert.equal(m.snapshot().traffic.requests,0);
- assert.ok(m.snapshot().alerts.some(x=>x.name==="backup_stale_students"));
+ assert.ok(m.snapshot().alerts.some(x=>x.name==="backup_stale_aspirants"));
  assert.doesNotMatch(JSON.stringify({lines,s:m.snapshot()}),/secret-file|secret-backup-file/);
  assert.equal(routeLabel("/api/auth/history/123"),"/api/auth/history/:attemptId");
  assert.throws(()=>monitoringConfig({MONITOR_CPU_PCT:"no"}));
@@ -65,7 +65,7 @@ test("minute histogram, alert cooldown/recovery, process sample and backup state
 test("real LowDB health does not mutate data and detects corruption",async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"vn-monitor-"));
  try{
-  const db=await openStudentDatabase(root),filename=path.join(root,"students.json");
+  const db=await openAspirantDatabase(root),filename=path.join(root,"aspirants.json");
   await db.transact(d=>{d.users.u={id:"u",email:"private@example.test"};});
   const before=await fs.readFile(filename);
   const good=await db.health();assert.equal(good.state,"healthy");assert.equal(good.databaseBytes,before.length);assert.ok(good.lastWriteAt);
@@ -73,6 +73,6 @@ test("real LowDB health does not mutate data and detects corruption",async()=>{
   await fs.writeFile(filename,"corrupt");assert.equal((await db.health()).state,"unhealthy");
   await assert.rejects(db.transact(d=>{d.users.u.name="changed";}));assert.equal((await db.health()).writeFailures,1);
   assert.equal(await fs.readFile(filename,"utf8"),"corrupt");
-  assert.doesNotMatch(JSON.stringify(await db.health()),/private|students.json/);
+  assert.doesNotMatch(JSON.stringify(await db.health()),/private|aspirants.json/);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });

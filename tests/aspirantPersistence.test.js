@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import {once} from "node:events";
-import {openStudentDatabase} from "../server/studentDatabase.js";
-import {createStudentAuthRouter} from "../server/studentAuth.js";
+import {openAspirantDatabase} from "../server/aspirantDatabase.js";
+import {createAspirantAuthRouter} from "../server/aspirantAuth.js";
 
 test("LowDB practice survives process-style reopen, preserves isolation and rejects inherited keys",async()=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),"vn-persistence-"));
@@ -16,8 +16,8 @@ test("LowDB practice survives process-style reopen, preserves isolation and reje
  const q={questionId:"q1",question:"Sample",options:["A","B"],answer:0,subject:"Math",topic:"Arithmetic",level:0};
  const lookupQuestions=async(ids,images=false)=>{const questions=ids.map(id=>id==="q1"?q:null);return images?{questions,fileImageMap:{}}:questions;};
  async function boot(){
-  const db=await openStudentDatabase(directory,{key:backupTestKey});
-  const app=express();app.use(express.json());app.use("/auth",createStudentAuthRouter(db,{lookupQuestions}));
+  const db=await openAspirantDatabase(directory,{key:backupTestKey});
+  const app=express();app.use(express.json());app.use("/auth",createAspirantAuthRouter(db,{lookupQuestions}));
   server=app.listen(0,"127.0.0.1");await once(server,"listening");
   const base="http://127.0.0.1:"+server.address().port+"/auth/";
   return {db,request:(route,body,token)=>fetch(base+route,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})})};
@@ -25,7 +25,7 @@ test("LowDB practice survives process-style reopen, preserves isolation and reje
  async function stop(){if(server){const current=server;server=null;await new Promise(resolve=>current.close(resolve));}}
  try{
   let {db,request}=await boot();
-  const register=async email=>{const response=await request("register",{name:"Test Student",email,password:"long-test-password"});assert.equal(response.status,201);return response.json();};
+  const register=async email=>{const response=await request("register",{name:"Test Aspirant",email,password:"long-test-password"});assert.equal(response.status,201);return response.json();};
   const a=await register("first@example.test"),b=await register("second@example.test");
   const progress={attemptId:"attempt-persist",questionIds:["q1"],answers:[1],optionOrders:[[0,1]],currentIndex:0,version:0};
   for(const key of ["__proto__","constructor","prototype","toString","hasOwnProperty","valueOf"]){
@@ -56,7 +56,7 @@ test("LowDB practice survives process-style reopen, preserves isolation and reje
   assert.equal((await db.read()).wrongQuestions[a.user.id].q1.wrongCount,1);
   const backup=await db.backup();
   assert.equal((await fs.stat(backup)).mode&0o777,0o600);
-  const backupData=JSON.parse(decryptBackup(await fs.readFile(backup),"students",backupTestKey).toString("utf8"));
+  const backupData=JSON.parse(decryptBackup(await fs.readFile(backup),"aspirants",backupTestKey).toString("utf8"));
   assert.equal(backupData.quizHistory[a.user.id][progress.attemptId].wrong,1);
   assert.ok(!JSON.stringify(backupData).includes(a.token));
   await stop();

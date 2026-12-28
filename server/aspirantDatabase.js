@@ -1,3 +1,4 @@
+import {resolveAspirantFiles} from "./aspirantCompatibility.js";
 import { Low } from "lowdb";
 import {atomicPrivateWrite,readRegular,safeEntry,sha256,saveEncryptedBackup,backupKey} from "./protectedBackup.js";
 import fs from "node:fs/promises";
@@ -28,55 +29,54 @@ const contains=(root,target)=>{
   const relative=path.relative(root,target);
   return !relative||(!path.isAbsolute(relative)&&relative!==".."&&!relative.startsWith(".."+path.sep));
 };
-export async function privateStudentDirectory(directory,excludedRoots){
+export async function privateAspirantDirectory(directory,excludedRoots){
   const candidate=await resolvedPath(directory);
   for(const root of excludedRoots){
     const excluded=await resolvedPath(root);
-    if(contains(excluded,candidate)||contains(candidate,excluded))throw new Error("Student database must be separate from question-bank backup directories");
+    if(contains(excluded,candidate)||contains(candidate,excluded))throw new Error("Aspirant database must be separate from question-bank backup directories");
   }
   return candidate;
 }
-export function validateStudentData(data){
- if(!data||typeof data!=="object"||Array.isArray(data)||data.schemaVersion!==1)throw Error("Unsupported student database schema");
+export function validateAspirantData(data){
+ if(!data||typeof data!=="object"||Array.isArray(data)||data.schemaVersion!==1)throw Error("Unsupported aspirant database schema");
  for(const key of Object.keys(defaults())){
   if(key!=="schemaVersion"&&(!data[key]||typeof data[key]!=="object"||Array.isArray(data[key])))throw Error("Invalid database collection: "+key);
  }
  return data;
 }
-export function decodeStudentData(bytes){
- try{return validateStudentData(JSON.parse(bytes.toString("utf8")));}
- catch(error){throw Error("Student database is corrupt or invalid: "+(error instanceof SyntaxError?"invalid JSON":error.message));}
+export function decodeAspirantData(bytes){
+ try{return validateAspirantData(JSON.parse(bytes.toString("utf8")));}
+ catch(error){throw Error("Aspirant database is corrupt or invalid: "+(error instanceof SyntaxError?"invalid JSON":error.message));}
 }
-export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCRYPTION_KEY,backupDirectory=path.join(directory||"","backups"),keep=process.env.BACKUP_KEEP||14}={}) {
+export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENCRYPTION_KEY,backupDirectory=path.join(directory||"","backups"),keep=process.env.BACKUP_KEEP||14}={}) {
  if(!directory||!path.isAbsolute(directory))throw Error("Absolute private database directory required");
  await safeEntry(directory,true);await fs.mkdir(directory,{recursive:true,mode:0o700});await fs.chmod(directory,0o700);
- const filename=path.join(directory,"students.json"),marker=path.join(directory,".students-initialized");
- const existing=await safeEntry(filename),initialized=await safeEntry(marker);
- if(!existing&&(initialized||await safeEntry(path.join(directory,"backups"),true)))throw Error("Student database missing; restore to a new directory before restarting");
+ const {filename,marker,existing,initialized}=await resolveAspirantFiles(directory);
+ if(!existing&&(initialized||await safeEntry(path.join(directory,"backups"),true)))throw Error("Aspirant database missing; restore to a new directory before restarting");
  let expected=null,committedData=null;
  const adapter={
   async read(){
    if(!existing)return null;
-   const bytes=await readRegular(filename);const data=decodeStudentData(bytes);expected=sha256(bytes);return data;
+   const bytes=await readRegular(filename);const data=decodeAspirantData(bytes);expected=sha256(bytes);return data;
   },
   async write(data){
-   validateStudentData(data);
+   validateAspirantData(data);
    const bytes=Buffer.from(JSON.stringify(data,null,2)+"\n");
-   if(bytes.length>128*1024*1024)throw Error("Student database exceeds 128 MiB safety limit");
+   if(bytes.length>128*1024*1024)throw Error("Aspirant database exceeds 128 MiB safety limit");
    // The validated JSON round-trip is already an isolated copy of the draft.
-   const detached=decodeStudentData(bytes);
+   const detached=decodeAspirantData(bytes);
    await assertUnchanged();
    await atomicPrivateWrite(filename,bytes);expected=sha256(bytes);committedData=detached;
   }
  };
  async function assertUnchanged(){
   const current=await safeEntry(filename);
-  if(expected===null){if(current)throw Error("Student database appeared unexpectedly");return;}
-  if(!current||sha256(await readRegular(filename))!==expected)throw Error("Student database changed or is corrupt; stop and inspect storage");
+  if(expected===null){if(current)throw Error("Aspirant database appeared unexpectedly");return;}
+  if(!current||sha256(await readRegular(filename))!==expected)throw Error("Aspirant database changed or is corrupt; stop and inspect storage");
  }
  const db=new Low(adapter,defaults());
  await db.read();
- validateStudentData(db.data);
+ validateAspirantData(db.data);
  if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=1\n"));
  if(!existing){await db.write();db.data=committedData;committedData=null;}
  else await fs.chmod(filename,0o600);
@@ -100,7 +100,7 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
  return {
   health:()=>serial(async()=>{
    const checkedAt=Date.now();
-   try{await assertUnchanged();validateStudentData(db.data);const stat=await safeEntry(filename);return {state:"healthy",checkedAt,databaseBytes:stat.size,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
+   try{await assertUnchanged();validateAspirantData(db.data);const stat=await safeEntry(filename);return {state:"healthy",checkedAt,databaseBytes:stat.size,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
    catch{return {state:"unhealthy",checkedAt,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
   }),
   read:()=>serial(()=>structuredClone(db.data)),
@@ -122,7 +122,7 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
   transact:operation=>serial(async()=>{
    const previous=db.data,draft=structuredClone(previous);
    const result=await operation(draft),output=structuredClone(result);
-   validateStudentData(draft);db.data=draft;
+   validateAspirantData(draft);db.data=draft;
    try{
     await db.write();
     db.data=committedData;committedData=null;
@@ -136,8 +136,8 @@ export async function openStudentDatabase(directory,{key=process.env.BACKUP_ENCR
    backupKey(key);
    await assertUnchanged();
    const bytes=await readRegular(filename);
-   if(sha256(bytes)!==expected)throw Error("Student database changed or is corrupt; stop and inspect storage");
-   return saveEncryptedBackup({folder,kind:"students",bytes,key,keep,verify:decodeStudentData});
+   if(sha256(bytes)!==expected)throw Error("Aspirant database changed or is corrupt; stop and inspect storage");
+   return saveEncryptedBackup({folder,kind:"aspirants",bytes,key,keep,verify:decodeAspirantData});
   })
  };
 }

@@ -2,7 +2,7 @@ import express from "express";
 import {rateLimit} from "./apiSecurity.js";
 import {pageParams,pageInfo,historySummary,fingerprint} from "./apiPerformance.js";
 import { randomUUID } from "node:crypto";
-import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "./studentSecurity.js";
+import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "./aspirantSecurity.js";
 
 const cookieName="__Secure-vn_session";
 const cookieOptions={httpOnly:true,secure:true,sameSite:"strict",path:"/api/auth"};
@@ -23,7 +23,7 @@ function sendSession(req,res,result,status=200){
  return res.status(status).json({user:result.user,sessionId:digestSessionToken(result.token),expiresAt:result.expiresAt});
 }
 
-export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) {
+export function createAspirantAuthRouter(db, { sendMail, lookupQuestions } = {}) {
   const router = express.Router();
   const fail = (res, status, error) => res.status(status).json({error});
   const emailOf = value => typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -42,7 +42,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   const validEmail = value => value.length<=254 && /^\S+@\S+\.\S+$/.test(value);
   const accountKey = req => {const email=emailOf(req.body?.email);return validEmail(email)?req.route.path+":"+email:null;};
   const accountLimit = rateLimit({max:10,windowMs:900000,key:accountKey});
-  const studentLimit = rateLimit({max:240,key:req=>req.student.id});
+  const aspirantLimit = rateLimit({max:240,key:req=>req.aspirant.id});
   const session = (data,userId,remember,cookieOnly=false) => {
     const token=newSessionToken();
     const expiresAt=Date.now()+(remember?30:1)*86400000;
@@ -91,7 +91,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     });
     if(recipient) {
       try { await sendMail({email:recipient,purpose,token}); }
-      catch { console.error("Student email delivery failed"); }
+      catch { console.error("Aspirant email delivery failed"); }
     }
     res.json({message:"If eligible, an email will be sent."});
   };
@@ -166,16 +166,16 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
       ({session:s,user}=await readSession(key));
       if(!s||s.expiresAt<=Date.now()||!user)return fail(res,401,"Session expired.");
     }
-    req.student={id:s.userId,sessionKey:key,user:publicUser(user)};
+    req.aspirant={id:s.userId,sessionKey:key,user:publicUser(user)};
     next();
   });
-  router.use(studentLimit);
-  // Student-owned records; never accept a user ID from the client.
+  router.use(aspirantLimit);
+  // Aspirant-owned records; never accept a user ID from the client.
   const validId = id => typeof id==="string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && id!=="prototype" && !Object.hasOwn(Object.prototype,id);
   // Bank IDs contain two SHA-256 hex digests plus an occurrence suffix. Keep attempt IDs separately bounded.
   const validQuestionId = id => typeof id==="string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id) && id!=="prototype" && !Object.hasOwn(Object.prototype,id);
   router.get("/study",async(req,res)=>{
-    const id=req.student.id,view=req.query.view;
+    const id=req.aspirant.id,view=req.query.view;
     if(view!==undefined&&!["summary","active"].includes(view))return fail(res,400,"Invalid study view.");
     const collections=view==="active"?["activeExams"]:view==="summary"?["quizHistory","activeExams"]:["quizHistory","bookmarks","activeExams","wrongQuestions"];
     const paging=view==="summary"?pageParams(req.query):null;
@@ -197,8 +197,8 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     res.json({history,bookmarks:Object.values(data.bookmarks[id]||{}),activeExams:activeExams(),wrongQuestions:Object.values(data.wrongQuestions[id]||{})});
   });
   router.get("/revision",async(req,res)=>{
-    const data=await readUser(req.student.id,"revision"),now=Date.now();
-    const records=Object.values(data.revision[req.student.id]||{});
+    const data=await readUser(req.aspirant.id,"revision"),now=Date.now();
+    const records=Object.values(data.revision[req.aspirant.id]||{});
     const items=records.map(r=>({...r,status:r.completed?"completed":r.dueAt<=now?"due":"upcoming"})).sort((a,b)=>(a.dueAt??Infinity)-(b.dueAt??Infinity));
     const day=t=>Math.floor((t+19800000)/86400000);
     const questions=lookupQuestions&&items.length?await lookupQuestions(items.map(r=>r.questionId)):items.map(()=>null);
@@ -208,7 +208,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   router.post("/revision-start",async(req,res)=>{
     const ids=req.body?.questionIds;
     if(!Array.isArray(ids)||ids.length<1||ids.length>500||new Set(ids).size!==ids.length||!ids.every(validQuestionId))return fail(res,400,"Select 1–500 unique questions.");
-    const data=await readUser(req.student.id,"revision"),now=Date.now(),records=data.revision[req.student.id]||{};
+    const data=await readUser(req.aspirant.id,"revision"),now=Date.now(),records=data.revision[req.aspirant.id]||{};
     if(!ids.every(id=>records[id]&&!records[id].completed&&records[id].dueAt<=now))return fail(res,409,"Select only due revision questions.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const {questions,fileImageMap}=await lookupQuestions(ids,true);
@@ -216,8 +216,8 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     res.json({questions,fileImageMap});
   });
   router.get("/wrong-questions",async(req,res)=>{
-    const data=await readUser(req.student.id,"wrongQuestions");
-    const records=Object.values(data.wrongQuestions[req.student.id]||{}).sort((a,b)=>b.lastWrongAt-a.lastWrongAt||String(a.questionId).localeCompare(String(b.questionId)));
+    const data=await readUser(req.aspirant.id,"wrongQuestions");
+    const records=Object.values(data.wrongQuestions[req.aspirant.id]||{}).sort((a,b)=>b.lastWrongAt-a.lastWrongAt||String(a.questionId).localeCompare(String(b.questionId)));
     const {offset,limit}=pageParams(req.query);
     const snapshot=fingerprint(records);
     if(req.query.snapshot!==undefined&&req.query.snapshot!==snapshot)return fail(res,409,"Saved questions changed. Refresh and try again.");
@@ -226,8 +226,8 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     res.json({...pageInfo(records.length,offset,limit),snapshot,items:page.map((record,i)=>({...record,question:questions[i]||null}))});
   });
   router.get("/bookmarks",async(req,res)=>{
-    const data=await readUser(req.student.id,"bookmarks");
-    const records=Object.values(data.bookmarks[req.student.id]||{}).sort((a,b)=>b.savedAt-a.savedAt||String(a.questionId).localeCompare(String(b.questionId)));
+    const data=await readUser(req.aspirant.id,"bookmarks");
+    const records=Object.values(data.bookmarks[req.aspirant.id]||{}).sort((a,b)=>b.savedAt-a.savedAt||String(a.questionId).localeCompare(String(b.questionId)));
     const {offset,limit}=pageParams(req.query);
     const snapshot=fingerprint(records);
     if(req.query.snapshot!==undefined&&req.query.snapshot!==snapshot)return fail(res,409,"Saved questions changed. Refresh and try again.");
@@ -238,7 +238,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
   router.post("/saved-practice",async(req,res)=>{
     const {source,questionIds}=req.body||{};
     if(!["bookmarks","wrongQuestions"].includes(source)||!Array.isArray(questionIds)||questionIds.length<1||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId))return fail(res,400,"Invalid saved question selection.");
-    const data=await readUser(req.student.id,source),records=data[source][req.student.id]||{};
+    const data=await readUser(req.aspirant.id,source),records=data[source][req.aspirant.id]||{};
     if(!questionIds.every(id=>Object.hasOwn(records,id)))return fail(res,404,"Some selected questions are not in your saved list.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const {questions,fileImageMap}=await lookupQuestions(questionIds,true);
@@ -249,7 +249,7 @@ export function createStudentAuthRouter(db, { sendMail, lookupQuestions } = {}) 
     const {questionId,saved}=req.body||{};
     if(!validQuestionId(questionId)||typeof saved!=="boolean") return fail(res,400,"Invalid bookmark.");
     await db.transact(data=>{
-      const records=data.bookmarks[req.student.id]??={};
+      const records=data.bookmarks[req.aspirant.id]??={};
       if(saved) records[questionId]={questionId,savedAt:Date.now()};
       else delete records[questionId];
     });
@@ -343,7 +343,7 @@ function resumeMockClock(p,now){
       windows=sections.map(s=>{const w={start:index,end:index+s.count,from:minute,to:minute+s.minutes};index=w.end;minute=w.to;return w;});
     }
     const progress=await db.transact(data=>{
-      const id=req.student.id,records=data.activeExams[id]??={},now=Date.now();
+      const id=req.aspirant.id,records=data.activeExams[id]??={},now=Date.now();
       for(const p of Object.values(records))if(mockExpired(p,now))finishMock(data,id,p,now);
       if(Object.keys(records).length>=50)return null;
       const attemptId=randomUUID(),quizId=quizRoot(data,id,retakeOf,attemptId,questionIds,"mock");
@@ -355,7 +355,7 @@ function resumeMockClock(p,now){
     res.json({progress:publicMock(progress),serverNow:Date.now()});
   });
   router.get("/mock-resume/:attemptId",async(req,res)=>{
-    const attemptId=req.params.attemptId,id=req.student.id;
+    const attemptId=req.params.attemptId,id=req.aspirant.id;
     if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
     const readAttempt=async()=>{
       const data=await readUser(id,"quizHistory","activeExams"),record=data.quizHistory[id]?.[attemptId],p=data.activeExams[id]?.[attemptId];
@@ -398,7 +398,7 @@ function resumeMockClock(p,now){
     const {attemptId,version,answers,currentIndex,reviewFlags,submit,sourceSection,switchSection,pause}=req.body||{};
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<0||!Array.isArray(answers)||!Array.isArray(reviewFlags)||!Number.isInteger(currentIndex)||typeof submit!=="boolean")return fail(res,400,"Invalid mock progress.");
     const result=await db.transact(data=>{
-      const id=req.student.id,now=Date.now(),existing=data.quizHistory[id]?.[attemptId];
+      const id=req.aspirant.id,now=Date.now(),existing=data.quizHistory[id]?.[attemptId];
       if(existing?.mode==="mock")return {record:existing};
       const p=data.activeExams[id]?.[attemptId];
       if(!p||p.mode!=="mock")return null;
@@ -439,7 +439,7 @@ function resumeMockClock(p,now){
     const {attemptId,version}=req.body||{};
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<0)return fail(res,400,"Invalid pause request.");
     const result=await db.transact(data=>{
-      const id=req.student.id,now=Date.now(),p=data.activeExams[id]?.[attemptId],existing=data.quizHistory[id]?.[attemptId];
+      const id=req.aspirant.id,now=Date.now(),p=data.activeExams[id]?.[attemptId],existing=data.quizHistory[id]?.[attemptId];
       if(existing?.mode==="mock")return {record:existing};
       if(p?.mode!=="mock")return null;
       if(p.pausedAt)return {progress:publicMock(p)};
@@ -453,7 +453,7 @@ function resumeMockClock(p,now){
   // Only the explicit Incomplete Quizzes screen invokes this; generic study reads do not pause attempts.
   router.post("/mock-pause-incomplete",async(req,res)=>{
     const activeExams=await db.transact(data=>{
-      const id=req.student.id,now=Date.now(),records=data.activeExams[id]||{};
+      const id=req.aspirant.id,now=Date.now(),records=data.activeExams[id]||{};
       for(const p of Object.values(records)){
         if(mockExpired(p,now))finishMock(data,id,p,now);
         else if(p.mode==="mock"&&pauseMockClock(p,now))p.version++;
@@ -474,7 +474,7 @@ function resumeMockClock(p,now){
     if([reviewFlags,fiftyFiftyFlags].some(flags=>flags!==undefined&&(!Array.isArray(flags)||flags.length!==questionIds.length||!flags.every(v=>typeof v==="boolean"))))return fail(res,400,"Invalid practice flags.");
     if(optionOrders!==undefined && (!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!optionOrders.every((order,i)=>Array.isArray(order)&&order.length>=2&&order.length<=20&&new Set(order).size===order.length&&order.every(n=>Number.isInteger(n)&&n>=0&&n<order.length)&&(answers[i]===null||answers[i]<order.length))))return fail(res,400,"Invalid option order.");
     const result=await db.transact(data=>{
-      const id=req.student.id, records=data.activeExams[id]??={};
+      const id=req.aspirant.id, records=data.activeExams[id]??={};
       if(data.quizHistory[id]?.[attemptId]) return null;
       const previous=records[attemptId];
       if(previous?.mode==="mock")return null;
@@ -498,7 +498,7 @@ function resumeMockClock(p,now){
     const {attemptId,version}=req.body||{};
     if(!validId(attemptId)||!Number.isSafeInteger(version)||version<1) return fail(res,400,"Invalid attempt.");
     const result=await db.transact(async data=>{
-      const id=req.student.id, history=data.quizHistory[id]??={};
+      const id=req.aspirant.id, history=data.quizHistory[id]??={};
       if(history[attemptId]) return history[attemptId].mode==="practice"?history[attemptId]:null;
       const progress=data.activeExams[id]?.[attemptId];
       if(!progress||progress.mode==="mock"||progress.version!==version) return null;
@@ -549,8 +549,8 @@ function resumeMockClock(p,now){
     const {topics,mode,days}=req.body||{};
     if(!Array.isArray(topics)||topics.length<1||topics.length>20||!topics.every(t=>t&&typeof t.subject==="string"&&typeof t.topic==="string"&&t.subject.length<=300&&t.topic.length<=300)||!["all","practice","mock"].includes(mode)||![0,7,30].includes(days))return fail(res,400,"Invalid topic selection.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
-    const data=await readUser(req.student.id,"quizHistory"),cutoff=days?Date.now()-days*86400000:0;
-    const history=Object.values(data.quizHistory[req.student.id]||{}).filter(r=>r.scoreVerified&&r.completedAt>=cutoff&&(mode==="all"||r.mode===mode)).sort((a,b)=>b.completedAt-a.completedAt);
+    const data=await readUser(req.aspirant.id,"quizHistory"),cutoff=days?Date.now()-days*86400000:0;
+    const history=Object.values(data.quizHistory[req.aspirant.id]||{}).filter(r=>r.scoreVerified&&r.completedAt>=cutoff&&(mode==="all"||r.mode===mode)).sort((a,b)=>b.completedAt-a.completedAt);
     const ids=[...new Set(history.flatMap(r=>r.questionIds||[]))].slice(0,3000);
     const questions=await lookupQuestions(ids);
     const wanted=new Set(topics.map(t=>JSON.stringify([t.subject,t.topic])));
@@ -563,7 +563,7 @@ function resumeMockClock(p,now){
   router.get("/history/:attemptId",async(req,res)=>{
     const attemptId=req.params.attemptId;
     if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
-    const data=await readUser(req.student.id,"quizHistory"),record=data.quizHistory[req.student.id]?.[attemptId];
+    const data=await readUser(req.aspirant.id,"quizHistory"),record=data.quizHistory[req.aspirant.id]?.[attemptId];
     if(!record)return fail(res,404,"Quiz history not found.");
     if(!lookupQuestions||!record.optionOrders)return fail(res,409,"Original option order unavailable.");
     const {questions,fileImageMap}=await lookupQuestions(record.questionIds,true);
@@ -571,9 +571,9 @@ function resumeMockClock(p,now){
     const snapshot=questions.map((q,i)=>({...q,questionId:record.questionIds[i],originalOptionIndices:record.optionOrders[i],options:record.optionOrders[i].map(j=>q.options[j]),answer:record.optionOrders[i].indexOf(q.answer)}));
     res.json({record,questions:snapshot,fileImageMap});
   });
-  // Lightweight per-attempt acknowledgement, scoped to the authenticated student.
+  // Lightweight per-attempt acknowledgement, scoped to the authenticated aspirant.
   router.get("/practice-status/:attemptId",async(req,res)=>{
-    const attemptId=req.params.attemptId,id=req.student.id;
+    const attemptId=req.params.attemptId,id=req.aspirant.id;
     if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
     const data=await readUser(id,"activeExams","quizHistory");
     const record=data.quizHistory[id]?.[attemptId],progress=data.activeExams[id]?.[attemptId];
@@ -584,8 +584,8 @@ function resumeMockClock(p,now){
   router.get("/practice-resume/:attemptId",async(req,res)=>{
     const attemptId=req.params.attemptId;
     if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
-    const data=await readUser(req.student.id,"activeExams");
-    const progress=data.activeExams[req.student.id]?.[attemptId];
+    const data=await readUser(req.aspirant.id,"activeExams");
+    const progress=data.activeExams[req.aspirant.id]?.[attemptId];
     if(!progress||progress.mode==="mock")return fail(res,404,"Practice attempt not found.");
     if(!lookupQuestions||!progress.optionOrders)return fail(res,409,"Original option order unavailable.");
     const {questions,fileImageMap}=await lookupQuestions(progress.questionIds,true);
@@ -599,50 +599,50 @@ function resumeMockClock(p,now){
   router.post("/discard-practice",async(req,res)=>{
     const id=req.body?.attemptId;
     if(!validId(id)) return fail(res,400,"Invalid attempt.");
-    await db.transact(data=>{if(data.activeExams[req.student.id]) delete data.activeExams[req.student.id][id];});
+    await db.transact(data=>{if(data.activeExams[req.aspirant.id]) delete data.activeExams[req.aspirant.id][id];});
     res.sendStatus(204);
   });
-  router.get("/me",(req,res)=>res.json({user:req.student.user}));
+  router.get("/me",(req,res)=>res.json({user:req.aspirant.user}));
   router.post("/profile",async(req,res)=>{
     const name=req.body?.name;
     if(typeof name!=="string"||!name.trim()||name.length>100) return fail(res,400,"Invalid name.");
     const user=await db.transact(data=>{
-      const u=data.users[req.student.id];u.name=name.trim();return publicUser(u);
+      const u=data.users[req.aspirant.id];u.name=name.trim();return publicUser(u);
     });
     res.json({user});
   });
   const defaults={practice:true,drawing:false,shuffle:true,retry:false,dark:false,bold:false};
   router.get("/settings",async(req,res)=>{
-    const data=await readUser(req.student.id,"settings");
-    res.json({settings:{...defaults,...data.settings[req.student.id]}});
+    const data=await readUser(req.aspirant.id,"settings");
+    res.json({settings:{...defaults,...data.settings[req.aspirant.id]}});
   });
   router.post("/settings",async(req,res)=>{
     const patch=req.body;
     if(!patch||typeof patch!=="object"||Array.isArray(patch)||Object.entries(patch).some(([k,v])=>!Object.hasOwn(defaults,k)||typeof v!=="boolean")) return fail(res,400,"Invalid settings.");
     const settings=await db.transact(data=>{
-      const next={...defaults,...data.settings[req.student.id],...patch};
-      data.settings[req.student.id]=next;return next;
+      const next={...defaults,...data.settings[req.aspirant.id],...patch};
+      data.settings[req.aspirant.id]=next;return next;
     });
     res.json({settings});
   });
   router.post("/remove-device",async(req,res)=>{
     await db.transact(data=>{
-      for(const [key,s] of Object.entries(data.sessions)) if(s.userId===req.student.id&&key!==req.student.sessionKey&&s.deviceId===req.body?.id) delete data.sessions[key];
+      for(const [key,s] of Object.entries(data.sessions)) if(s.userId===req.aspirant.id&&key!==req.aspirant.sessionKey&&s.deviceId===req.body?.id) delete data.sessions[key];
     });
     res.sendStatus(204);
   });
   router.get("/devices",async(req,res)=>{
-    const sessions=await readDevices(req.student.id);
-    res.json({devices:Object.entries(sessions).filter(([,s])=>s.userId===req.student.id&&s.expiresAt>Date.now()).map(([id,s])=>({id:s.deviceId,current:id===req.student.sessionKey,expiresAt:s.expiresAt,createdAt:s.createdAt}))});
+    const sessions=await readDevices(req.aspirant.id);
+    res.json({devices:Object.entries(sessions).filter(([,s])=>s.userId===req.aspirant.id&&s.expiresAt>Date.now()).map(([id,s])=>({id:s.deviceId,current:id===req.aspirant.sessionKey,expiresAt:s.expiresAt,createdAt:s.createdAt}))});
   });
   router.post("/logout-other-devices",async(req,res)=>{
     await db.transact(data=>{
-      for(const [key,s] of Object.entries(data.sessions)) if(s.userId===req.student.id&&key!==req.student.sessionKey) delete data.sessions[key];
+      for(const [key,s] of Object.entries(data.sessions)) if(s.userId===req.aspirant.id&&key!==req.aspirant.sessionKey) delete data.sessions[key];
     });
     res.sendStatus(204);
   });
   router.post("/logout",async(req,res)=>{
-    await db.transact(data=>{delete data.sessions[req.student.sessionKey];});
+    await db.transact(data=>{delete data.sessions[req.aspirant.sessionKey];});
     if(cookieClient(req))res.clearCookie(cookieName,cookieOptions);
     res.sendStatus(204);
   });

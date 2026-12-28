@@ -2,16 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import {once} from "node:events";
-import {createStudentAuthRouter} from "../server/studentAuth.js";
-import {digestSessionToken} from "../server/studentSecurity.js";
+import {createAspirantAuthRouter} from "../server/aspirantAuth.js";
+import {digestSessionToken} from "../server/aspirantSecurity.js";
 test("HttpOnly sessions, CSRF binding, legacy migration and logout revocation",async()=>{
  let data={users:{},sessions:{}};
  const db={read:async()=>structuredClone(data),transact:async fn=>{const draft=structuredClone(data);const result=await fn(draft);data=draft;return result;}};
- const app=express();app.use(express.json());app.use("/api/auth",createStudentAuthRouter(db));
+ const app=express();app.use(express.json());app.use("/api/auth",createAspirantAuthRouter(db));
  const server=app.listen(0,"127.0.0.1");await once(server,"listening");
  const base="http://127.0.0.1:"+server.address().port+"/api/auth/";
  const req=(route,body,headers={})=>fetch(base+route,{method:body===undefined?"GET":"POST",headers:{"Content-Type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const info={name:"Student",email:"cookie@example.test",password:"long-test-password",remember:true};
+ const info={name:"Aspirant",email:"cookie@example.test",password:"long-test-password",remember:true};
  const cookieHeader={"X-VN-Client":"cookie"};
  try{
   const register=await req("register",info,cookieHeader);assert.equal(register.status,201);

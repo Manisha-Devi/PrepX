@@ -8,8 +8,8 @@ import express from "express";
 import {createApiApp} from "./apiApp.js";
 import {createQuestionBankService} from "./questionBank.js";
 import {rateLimit} from "./apiSecurity.js";
-import {createStudentAuthRouter} from "./studentAuth.js";
-import {openStudentDatabase} from "./studentDatabase.js";
+import {createAspirantAuthRouter} from "./aspirantAuth.js";
+import {openAspirantDatabase} from "./aspirantDatabase.js";
 
 const token="a".repeat(64);
 const sample={question:"2+2?",options:["3","4"],answer:1,level:0};
@@ -26,8 +26,8 @@ test("real HTTP import authorization, guest selection and invalid inputs",async(
   await fs.writeFile(path.join(dir,"Math.json"),JSON.stringify([sample]));
   const bank=createQuestionBankService({assetDirectory:dir});
   const env={QUESTION_BANK_ADMIN_TOKEN:token,CORS_ORIGINS:"https://quiz.example"};
-  const db=await openStudentDatabase(path.join(dir,"students"));
-  const app=createApiApp({questionBank:bank,studentRouter:createStudentAuthRouter(db),env,maxSelection:2,backupHandler:(_req,res)=>res.sendStatus(401)});
+  const db=await openAspirantDatabase(path.join(dir,"aspirants"));
+  const app=createApiApp({questionBank:bank,aspirantRouter:createAspirantAuthRouter(db),env,maxSelection:2,backupHandler:(_req,res)=>res.sendStatus(401)});
   await listen(app,async base=>{
    const payload={files:[{filename:"New",questions:[sample]}]};
    assert.equal((await fetch(base+"/api/health")).status,200);
@@ -38,11 +38,11 @@ test("real HTTP import authorization, guest selection and invalid inputs",async(
     assert.equal((await post(base,route,payload)).status,401);
     assert.equal((await post(base,route,payload,"Bearer "+"b".repeat(64))).status,401);
    }
-   const registration=await post(base,"/api/auth/register",{name:"Test Student",email:"student@example.test",password:"test-password-long"});
+   const registration=await post(base,"/api/auth/register",{name:"Test Aspirant",email:"aspirant@example.test",password:"test-password-long"});
    assert.equal(registration.status,201);
-   const studentToken=(await registration.json()).token;
-   assert.equal((await fetch(base+"/api/auth/me",{headers:{Authorization:"Bearer "+studentToken}})).status,200);
-   assert.equal((await post(base,"/api/question-bank/import",payload,"Bearer "+studentToken)).status,401);
+   const aspirantToken=(await registration.json()).token;
+   assert.equal((await fetch(base+"/api/auth/me",{headers:{Authorization:"Bearer "+aspirantToken}})).status,200);
+   assert.equal((await post(base,"/api/question-bank/import",payload,"Bearer "+aspirantToken)).status,401);
    assert.equal((await bank.listFiles()).length,1);
    assert.equal((await post(base,"/api/question-bank/import",payload,"Bearer "+token)).status,200);
    assert.equal((await bank.listFiles()).length,2);
@@ -87,7 +87,7 @@ test("admin route throttles invalid credentials without disabling guest reads",a
 
 test("account login limit applies across independent client IPs",async()=>{
  const db={read:async()=>({users:{},sessions:{}})};
- const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use("/auth",createStudentAuthRouter(db));
+ const app=express();app.set("trust proxy","loopback");app.use(express.json());app.use("/auth",createAspirantAuthRouter(db));
  await listen(app,async base=>{
   for(let i=1;i<=11;i++){
    const response=await fetch(base+"/auth/"+(i===11?"LOGIN/":"login"),{method:"POST",headers:{"Content-Type":"application/json","X-Forwarded-For":"192.0.2."+i},body:JSON.stringify({email:"account@example.test",password:"invalid-password"})});

@@ -40,7 +40,7 @@ export async function atomicPrivateWrite(target,bytes){
  }finally{if(handle)await handle.close().catch(()=>{});await fs.rm(temp,{force:true}).catch(()=>{});}
 }
 const header=kind=>{
- if(!["students","question-bank"].includes(kind))throw Error("Unknown backup kind");
+ if(!["aspirants","students","question-bank"].includes(kind))throw Error("Unknown backup kind");
  return Buffer.from("VNBACKUP1:"+kind+"\n","utf8");
 };
 export function encryptBackup(bytes,kind,key){
@@ -50,7 +50,10 @@ export function encryptBackup(bytes,kind,key){
  return Buffer.concat([aad,iv,cipher.update(plain),cipher.final(),cipher.getAuthTag()]);
 }
 export function decryptBackup(bytes,kind,key){
- const data=Buffer.from(bytes),aad=header(kind);
+ const data=Buffer.from(bytes);
+ // Authenticate the exact original header; do not rewrite encrypted archives.
+ const admissible=kind==="aspirants"||kind==="students"?["aspirants","students"]:[kind];
+ const aad=admissible.map(header).find(h=>data.subarray(0,h.length).equals(h))||header(kind);
  if(data.length<aad.length+28||data.length>MAX_BACKUP_BYTES+128||!data.subarray(0,aad.length).equals(aad))throw Error("Invalid backup format or kind");
  const decipher=createDecipheriv("aes-256-gcm",backupKey(key),data.subarray(aad.length,aad.length+12));
  decipher.setAAD(aad);decipher.setAuthTag(data.subarray(-16));

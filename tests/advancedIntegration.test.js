@@ -5,26 +5,26 @@ import os from "node:os";
 import path from "node:path";
 import {once} from "node:events";
 import {performance} from "node:perf_hooks";
-import {openStudentDatabase} from "../server/studentDatabase.js";
-import {createStudentAuthRouter} from "../server/studentAuth.js";
+import {openAspirantDatabase} from "../server/aspirantDatabase.js";
+import {createAspirantAuthRouter} from "../server/aspirantAuth.js";
 import {createQuestionBankService} from "../server/questionBank.js";
 import {createApiApp} from "../server/apiApp.js";
-import {digestSessionToken} from "../server/studentSecurity.js";
+import {digestSessionToken} from "../server/aspirantSecurity.js";
 import {restoreEncryptedBackup} from "../server/dataProtection.js";
 const key="ab".repeat(32),users=24;
 async function fixture(fn){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"vn-advanced-"));
  let server;
  try{
-  const dir=path.join(root,"student"),bankDir=path.join(root,"bank"),resources=path.join(root,"resources");
+  const dir=path.join(root,"aspirant"),bankDir=path.join(root,"bank"),resources=path.join(root,"resources");
   await fs.mkdir(bankDir);await fs.mkdir(resources);
   const bank=createQuestionBankService({assetDirectory:bankDir,resourceDirectory:resources});
   const imported=await bank.importUploadedFiles([{filename:"Math",questions:Array.from({length:6},(_,i)=>({question:"Fixture "+i,options:["A","B","C","D"],answer:i%4,level:i%3,subject:"Math",topic:"Numbers"})),metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}]);
   assert.equal(imported.imported,1);
-  const db=await openStudentDatabase(dir,{key});
+  const db=await openAspirantDatabase(dir,{key});
   const tokens=Array.from({length:users},(_,i)=>(i+1).toString(16).padStart(64,"0"));
   await db.transact(d=>{for(let i=0;i<users;i++){const id="u"+i;d.users[id]={id,name:"Test "+i,email:id+"@example.test"};d.sessions[digestSessionToken(tokens[i])]={userId:id,expiresAt:Date.now()+3600000};}});
-  const app=createApiApp({questionBank:bank,studentRouter:createStudentAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:"https://quiz.example"}});
+  const app=createApiApp({questionBank:bank,aspirantRouter:createAspirantAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:"https://quiz.example"}});
   server=app.listen(0,"127.0.0.1");await once(server,"listening");
   const base="http://127.0.0.1:"+server.address().port+"/api/";
   const request=async(route,body,token,headers={})=>{
@@ -37,7 +37,7 @@ async function fixture(fn){
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}await fs.rm(root,{recursive:true,force:true});}
 }
 const percentile=(a,p)=>[...a].sort((x,y)=>x-y)[Math.ceil(a.length*p)-1];
-test("24 concurrent student lifecycles, duplicate writes, isolation and durable stress",()=>fixture(async({db,dir,root,request,tokens,questions})=>{
+test("24 concurrent aspirant lifecycles, duplicate writes, isolation and durable stress",()=>fixture(async({db,dir,root,request,tokens,questions})=>{
  const times=[];let requests=0;
  const hit=async(...args)=>{const start=performance.now();const result=await request(...args);times.push(performance.now()-start);requests++;assert.equal(result.status,200,JSON.stringify(result.body));return result.body;};
  const begin=performance.now();
@@ -68,15 +68,15 @@ test("24 concurrent student lifecycles, duplicate writes, isolation and durable 
  assert.equal(results.filter(x=>x.status==="fulfilled").length,72);
  assert.equal((await db.read()).dailyActivity.stress,72);
  const restored=path.join(root,"restored");
- await restoreEncryptedBackup({source:await backupTask,destination:restored,kind:"students",key});
- const reopened=await openStudentDatabase(dir,{key}),copy=await openStudentDatabase(restored,{key});
+ await restoreEncryptedBackup({source:await backupTask,destination:restored,kind:"aspirants",key});
+ const reopened=await openAspirantDatabase(dir,{key}),copy=await openAspirantDatabase(restored,{key});
  for(const data of [await reopened.read(),await copy.read()]){
   assert.equal(data.dailyActivity.stress,72);
   assert.equal(Object.keys(data.quizHistory).length,users);
   assert.equal(Object.values(data.quizHistory).flatMap(Object.values).length,users);
   assert.equal(Object.values(data.activeExams).flatMap(Object.values).length,0);
  }
- console.log("PHASE10_LOAD "+JSON.stringify({concurrentStudents:users,requests,elapsedMs:+elapsed.toFixed(2),requestsPerSecond:+(requests/(elapsed/1000)).toFixed(2),p50Ms:+percentile(times,.5).toFixed(2),p95Ms:+percentile(times,.95).toFixed(2),p99Ms:+percentile(times,.99).toFixed(2),successfulWrites:72,rolledBackWrites:8}));
+ console.log("PHASE10_LOAD "+JSON.stringify({concurrentAspirants:users,requests,elapsedMs:+elapsed.toFixed(2),requestsPerSecond:+(requests/(elapsed/1000)).toFixed(2),p50Ms:+percentile(times,.5).toFixed(2),p95Ms:+percentile(times,.95).toFixed(2),p99Ms:+percentile(times,.99).toFixed(2),successfulWrites:72,rolledBackWrites:8}));
 }));
 test("real LowDB switchable timer boundaries, canonical scoring, stale-device and cross-mode security",()=>fixture(async({db,request,tokens,questions})=>{
  const token=tokens[0],ids=questions.map(q=>q.questionId),orders=questions.map(()=>[2,0,3,1]),correct=questions.map((q,i)=>orders[i].indexOf(q.answer));
