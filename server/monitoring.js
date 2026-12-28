@@ -1,3 +1,4 @@
+import {brand} from "./brand.js";
 import {randomUUID,createHash,timingSafeEqual} from "node:crypto";
 import {performance} from "node:perf_hooks";
 import process from "node:process";
@@ -18,7 +19,7 @@ export function monitoringAdmin(env=process.env){
   const secret=env.MONITOR_ADMIN_TOKEN;
   if(typeof secret!=="string"||!/^[A-Za-z0-9_-]{32,128}$/.test(secret)||secret===env.QUESTION_BANK_ADMIN_TOKEN)return res.status(503).json({error:"Monitoring access not configured."});
   const match=/^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.get("Authorization")||"");
-  if(!match||!timingSafeEqual(digest(secret),digest(match[1]))){res.set("WWW-Authenticate",'Bearer realm="Vidya Neer Monitoring"');return res.status(401).json({error:"Monitoring authorization required."});}
+  if(!match||!timingSafeEqual(digest(secret),digest(match[1]))){res.set("WWW-Authenticate",`Bearer realm="${brand.name} Monitoring"`);return res.status(401).json({error:"Monitoring authorization required."});}
   next();
  };
 }

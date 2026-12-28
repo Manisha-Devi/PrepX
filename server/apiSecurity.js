@@ -1,3 +1,4 @@
+import {brand} from "./brand.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 const digest = value => createHash("sha256").update(value).digest();
@@ -41,7 +42,7 @@ export function requireImportAdmin(env = process.env) {
     }
     const match = /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.get("Authorization") || "");
     if (!match || !timingSafeEqual(digest(match[1]),digest(secret))) {
-      res.set("WWW-Authenticate",'Bearer realm="Vidya Neer Admin"');
+      res.set("WWW-Authenticate",`Bearer realm="${brand.name} Admin"`);
       return res.status(401).json({error:"Admin authorization required."});
     }
     next();

@@ -1,4 +1,4 @@
-# Vidya Neer — backend
+# PrepX — backend
 
 Express REST API with LowDB student data and JSON question-bank files. No additional database is required.
 
@@ -73,3 +73,6 @@ GET /api/admin/monitor is read-only and requires a separate server-only MONITOR_
 Opt in only after configuring persistent storage: VN_REQUIRE_PRODUCTION=true, VN_RELEASE_SHA=<full deployed Git SHA>, STUDENT_DB_DIR, QUESTION_BANK_DIR, QUESTION_RESOURCE_DIR, BACKUP_DIR (absolute existing persistent paths), BACKUP_ENCRYPTION_KEY, QUESTION_BANK_ADMIN_TOKEN, MONITOR_ADMIN_TOKEN, CORS_ORIGINS. Set distinct secrets server-side. Run npm run validate:production on the host before deployment. Strict startup refuses missing/corrupt students.json, empty/invalid question bank and overlapping private paths. It never creates an empty replacement student DB. Existing non-strict deployments retain compatibility. Public GET /api/ready returns only ok and release; in strict mode waits for current database health and both verified encrypted backup runs. Existing /api/health is unchanged. Readiness is sampled, not a proof of offsite backup, host persistence or full application health. Avoid simultaneous LowDB writers during rollout. Do not automatically restore data when code rolls back. Existing data formats unchanged. Production high/critical dependency audit now fails CI. See deployment runbook on the frontend branch for host gates and rollback.
 
 Readiness intentionally returns 503 when strict mode is not enabled, so an ordinary liveness response cannot be mistaken for verified production readiness. The startup integration test launches the actual server with isolated persistent directories, waits for verified encrypted backups and restores both archives into new paths.
+
+### PrepX rebranding
+Public email subjects and authentication realm labels use `server/brand.js`. The LowDB schema, stored data, cookie/session configuration, backup archive contents and legacy backup filename remain compatible. Do not change `STUDENT_APP_URL` or CORS configuration until the intended HTTPS frontend subdomain is confirmed and ready.

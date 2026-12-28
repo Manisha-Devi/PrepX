@@ -1,3 +1,4 @@
+import {brand} from "./brand.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -62,7 +63,7 @@ export function createBackupHandler({ dataDirectory, assetDirectory, resourceDir
     let credentials = "";
     if (header.length <= 4096 && /^Basic /i.test(header)) credentials = Buffer.from(header.slice(6), "base64").toString("utf8");
     if (!timingSafeEqual(digest(credentials), digest(username + ":" + password))) {
-      response.set("WWW-Authenticate", 'Basic realm="Vidya Neer Backup", charset="UTF-8"');
+      response.set("WWW-Authenticate", `Basic realm="${brand.name} Backup", charset="UTF-8"`);
       return response.status(401).json({ error: "Admin authentication required." });
     }
     if (busy) return response.status(429).json({ error: "A backup is already running." });
