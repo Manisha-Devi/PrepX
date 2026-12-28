@@ -1,4 +1,4 @@
-# Quiz App — Frontend (`main`)
+# PrepX — Frontend (`main`)
 
 This branch contains the React/Vite quiz interface. The Express question-bank
 API is kept separately on the `server` branch.
@@ -58,3 +58,6 @@ The auth gateway forwards only valid UUIDv4 backend X-Request-ID response header
 ## Phase 12 — deployment validation
 
 Production build generates release.json with exact commit and SHA-256 entry asset hashes. CI tests the manifest, read-only live verification and non-destructive rollback candidate preparation. See DEPLOYMENT.md for the full runbook, prerequisites, protection settings and limitations. The push tree gate checks tested source parity; external hosts must enforce promotion gates separately.
+
+### PrepX branding and domain migration
+Public React branding is centralized in `src/brand.js`; HTML/PWA metadata and icon files are checked by `tests/brand.test.mjs`. Existing API origins, localStorage/IndexedDB identifiers, routes, cookie/session behavior and data schema remain unchanged. Configure a new frontend subdomain through the hosting provider/DNS before changing any API origin, CSP or CORS allowlist. Offline browser storage and host cookies are origin-scoped: a new subdomain needs users to sign in again and a plan to export or synchronize any local-only data before redirecting the old frontend.

@@ -1,3 +1,4 @@
+import {brand} from "../brand";
 import React, { useState, useEffect } from 'react';
 
 const PWAInstaller = () => {
@@ -103,7 +104,7 @@ const PWAInstaller = () => {
                 <span style={{ fontSize: '48px' }}>📱</span>
               </div>
               <h4 className="mb-2" style={{ color: '#333', fontWeight: 'bold' }}>
-                Install Quiz App
+                Install {brand.name}
               </h4>
               <p className="mb-3 text-muted">
                 Get faster access and offline support!

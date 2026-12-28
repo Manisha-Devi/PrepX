@@ -1,3 +1,5 @@
+import {brand} from "./brand";
+import BrandMark from "./components/BrandMark";
 
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
@@ -57,8 +59,8 @@ function App() {
   if (isLoading) {
     return (
       <div className="vn-startup" style={{ minHeight: "100dvh", display: "grid", placeContent: "center", textAlign: "center", gap: "12px" }}>
-        <strong style={{ color: "#7060cb", fontSize: "1.25rem" }}>Vidya Neer</strong>
-        <LoadingState label="Loading Vidya Neer…" rows={2}/>
+        <strong style={{ color: "#7060cb", fontSize: "1.25rem" }}><BrandMark size={40}/> {brand.name}</strong>
+        <LoadingState label={`Loading ${brand.name}…`} rows={2}/>
       </div>
     );
   }

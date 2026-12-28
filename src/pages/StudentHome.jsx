@@ -1,3 +1,5 @@
+import {brand} from "../brand";
+import BrandMark from "../components/BrandMark";
 import {compareTopicNames} from "../utils/topicOrdering";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
@@ -98,8 +100,8 @@ export default function StudentHome(){
  if(!saved||studentToken()!==owner)throw new Error("Could not prepare quiz");navigate("/sections?mode=student");
  }catch(e){setError(e.message);}finally{setBusy(false);}}
  const theme=()=>{const next=!dark;setDark(next);studyRequest("settings",{dark:next}).catch(e=>setError(e.message));};
- return <main className={"sd vn-student-home "+(dark?"sd-dark":"")}><StudentHeader title="Vidya Neer" icon="cap" dark={dark} onTheme={theme}/><section>
- <div className="vn-home-hero"><div><small>YOUR STUDY SPACE</small><h2>{user?"Welcome, "+user.name:"Welcome to Vidya Neer"}</h2><p>Learn · Practice · Achieve</p></div><StudentIcon name="cap" size={44}/></div>
+ return <main className={"sd vn-student-home "+(dark?"sd-dark":"")}><StudentHeader title={brand.name} icon="brand" dark={dark} onTheme={theme}/><section>
+ <div className="vn-home-hero"><div><small>YOUR STUDY SPACE</small><h2>{user?"Welcome, "+user.name:"Welcome to "+brand.name}</h2><p>{brand.tagline}</p></div><BrandMark size={44}/></div>
  <div className="sd-grid vn-home-actions"><Link className="sd-tool green" to="/mock-test"><StudentIcon name="test"/><b>Mock Test</b><small>Timed exam practice</small></Link><Link className="sd-tool blue" to="/resume"><StudentIcon name="play"/><b>Resume Quiz</b><small>Continue saved tests</small></Link></div>
  <h3>Start a New Practice Quiz</h3><div className="vn-home-library">        <label className="vn-exam-label" id="vn-exam-label" htmlFor="vn-exam">Select Exam</label>
         <div className="vn-exam-dropdown" ref={examDropdownRef} onKeyDown={examDropdownKey} onBlur={event => {

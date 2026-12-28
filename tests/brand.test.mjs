@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import {brand} from "../src/brand.js";
+const read=(file)=>fs.readFile(new URL("../"+file,import.meta.url),"utf8");
+test("PrepX web and PWA metadata match the central public brand",async()=>{
+ const html=await read("index.html"), manifest=JSON.parse(await read("public/manifest.json"));
+ assert.equal(manifest.name,brand.name);
+ assert.equal(manifest.short_name,brand.name);
+ assert.equal(manifest.description,brand.description);
+ assert.equal(manifest.theme_color,brand.themeColor);
+ assert.ok(html.includes(`<title>${brand.name}</title>`));
+ assert.ok(html.includes(`content="${brand.description}"`));
+ assert.ok(html.includes(`name="apple-mobile-web-app-title" content="${brand.name}"`));
+ assert.equal(manifest.start_url,"/");
+ for(const n of [144,192,512]){
+  const bytes=await fs.readFile(new URL(`../public/icons/icon-${n}x${n}.png`,import.meta.url));
+  assert.equal(bytes.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+  assert.equal(bytes.readUInt32BE(16),n);
+  assert.equal(bytes.readUInt32BE(20),n);
+ }
+ for(const n of [192,512])assert.ok(manifest.icons.some(icon=>icon.sizes===`${n}x${n}`&&icon.type==="image/png"));
+});
+test("rebrand preserves the established session key and API endpoints",async()=>{
+ const session=await read("src/services/studentStudyApi.js"),proxy=await read("vite.config.js"),gateway=await read("functions/api/auth/[[path]].js");
+ assert.ok(session.includes("vidyaneer.student.session"));
+ assert.ok(proxy.includes("https://vidyaneer.onvoroa.com"));
+ assert.ok(gateway.includes("https://vidyaneer.onvoroa.com"));
+});

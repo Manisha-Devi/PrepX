@@ -1,3 +1,5 @@
+import {brand} from "../brand";
+import BrandMark from "./BrandMark";
 import React from "react";
 import "./styles/AppHeader.css";
 
@@ -25,8 +27,8 @@ function AppHeader({
   return (
     <header className="app-header">
       <div className="app-header-title">
-        <span className="app-header-title-icon"><HeaderIcon name="cap" /></span>
-        <span className="app-header-title-text">Vidya Neer</span>
+        <span className="app-header-title-icon"><BrandMark size={29}/></span>
+        <span className="app-header-title-text">{brand.name}</span>
       </div>
       <div className="app-header-controls">
         <div className="app-header-connection" role="status" aria-label={connection} title={connection}>

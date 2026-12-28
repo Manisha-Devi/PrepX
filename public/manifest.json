@@ -1,27 +1,28 @@
-
 {
-  "name": "Quiz App 1.0",
-  "short_name": "QuizApp",
-  "description": "A comprehensive quiz application with offline support",
+  "name": "PrepX",
+  "short_name": "PrepX",
+  "description": "Competitive exam preparation with MCQs, mock tests and offline practice.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#4b3ee6",
   "orientation": "portrait-primary",
-  "categories": ["education", "quiz"],
+  "categories": [
+    "education",
+    "quiz"
+  ],
   "icons": [
     {
-      "src": "/vite.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
-  ],
-  "screenshots": [
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
-      "src": "/vite.svg",
+      "src": "/icons/icon-512x512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
     }
   ],
   "lang": "en",
