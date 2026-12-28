@@ -19,3 +19,6 @@ Stop writes; preserve damaged storage and key. Restore aspirant and question-ban
 
 ## Acceptance gaps
 Live hosting settings, deployment revision, secret configuration, TLS routing, persistent mounts, offsite backup, mail delivery, and external alert destination need operator verification. Full penetration testing and actual production capacity are not certified.
+
+## PrepX domain and shuffle rollout
+Frontend origin: `https://prepx.vidyaneer.com`. Keep the API origin and same-origin authentication gateway pointed at `https://vidyaneer.onvoroa.com`. On Voroa set `CORS_ORIGINS=https://prepx.vidyaneer.com`, and `ASPIRANT_APP_URL=https://prepx.vidyaneer.com` (legacy backend uses `STUDENT_APP_URL`). Deploy the compatible backend before the frontend's independent question/option shuffle controls. Old browser data is origin-scoped, so local-only data should be exported/synced before retiring the old domain.

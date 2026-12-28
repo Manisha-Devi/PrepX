@@ -142,11 +142,18 @@ try{
   assert.equal(await page.locator(".config-practice input").isChecked(),false,"Aspirant practice defaults unchecked");
   await page.locator(".config-practice").click();
   assert.ok(await page.locator(".config-practice input").isChecked());
+  const questionShuffle=page.getByRole("checkbox",{name:"Shuffle Questions"}),optionShuffle=page.getByRole("checkbox",{name:"Shuffle Options"});
+  assert.equal(await questionShuffle.isChecked(),false);assert.equal(await optionShuffle.isChecked(),false);
+  await optionShuffle.check();assert.equal(await questionShuffle.isChecked(),false);
+  await questionShuffle.check();assert.ok(await optionShuffle.isChecked());
+  await questionShuffle.uncheck();assert.ok(await optionShuffle.isChecked());
+
   await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
   await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
   await page.waitForURL("**/exam");
   const firstProgress=(await sync).postDataJSON();
+  assert.equal(firstProgress.quizSettings.shuffleQuestions,false);assert.equal(firstProgress.quizSettings.shuffleAnswerOptions,true);
   await page.locator(".katex").first().waitFor({state:"visible"});
   assert.equal(await page.evaluate(()=>window.__quizXss),undefined);
   assert.equal(await page.locator("img[onerror],script:not([src]),a[href^=javascript],span[style*=background-image]").count(),0);
@@ -191,6 +198,12 @@ try{
     assert.ok(await start.isDisabled(),"Mock setup must require exact question count");
     await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
     assert.ok(await start.isEnabled(),"Valid mock setup must allow start");
+    const mockQuestions=page.getByRole("checkbox",{name:"Shuffle Questions"}),mockOptions=page.getByRole("checkbox",{name:"Shuffle Options"});
+    assert.equal(await mockQuestions.isChecked(),false);assert.equal(await mockOptions.isChecked(),false);
+    await mockQuestions.check();assert.equal(await mockOptions.isChecked(),false);
+    await mockOptions.check();assert.ok(await mockQuestions.isChecked());
+    await mockOptions.uncheck();assert.ok(await mockQuestions.isChecked());
+
     await page.getByRole("button",{name:/Sectional Timer/}).click();
     await page.locator(".vn-mock-timer-panel").waitFor({state:"visible"});
     assert.ok((await page.locator(".vn-mock-timer-name").innerText()).includes("Mathematics"));

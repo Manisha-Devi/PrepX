@@ -1,3 +1,4 @@
+import ShuffleChoices from "../components/ShuffleChoices";
 import {compareTopicNames} from "../utils/topicOrdering";
 import ExamNameField from "../components/ExamNameField";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
@@ -115,7 +116,7 @@ function MockExamDropdown({exam,patterns,onSelect,disabled}){
 }
 
 export default function MockTestSetup(){
- const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(false),[review,setReview]=useState(false),[examName,setExamName]=useState(()=>new Date().toLocaleDateString("en-GB").replaceAll("/","-")),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false),[refresh,setRefresh]=useState(0);
+ const navigate=useNavigate(),[files,setFiles]=useState([]),[questionCounts,setQuestionCounts]=useState({}),[questionRanges,setQuestionRanges]=useState({}),[sectionShuffleSettings,setSectionShuffleSettings]=useState({}),[selected,setSelected]=useState([]),[search,setSearch]=useState(""),[opened,setOpened]=useState(()=>new Set()),[target,setTarget]=useState(80),[step,setStep]=useState(1),[pattern,setPattern]=useState("JKSSB JA"),[duration,setDuration]=useState(60),[marks,setMarks]=useState(1),[penalty,setPenalty]=useState(.25),[shuffle,setShuffle]=useState(false),[shuffleQuestions,setShuffleQuestions]=useState(false),[review,setReview]=useState(false),[examName,setExamName]=useState(()=>new Date().toLocaleDateString("en-GB").replaceAll("/","-")),[error,setError]=useState(""),[busy,setBusy]=useState(false),[sectional,setSectional]=useState(false),[minutes,setMinutes]=useState({}),[dark,setDark]=useState(false),[editing,setEditing]=useState(null),[draft,setDraft]=useState(""),[loaded,setLoaded]=useState(false),[refresh,setRefresh]=useState(0);
  useEffect(()=>{if(!aspirantToken()){navigate("/login",{replace:true});return;}let active=true;setError("");studyRequest("settings").then(s=>{if(active)setDark(!!s.settings.dark);}).catch(()=>{});loadQuestionBank(base).then(d=>{if(active){const next=d.files||[];const first=next.some(f=>f.metadata?.exams?.includes("JKSSB JA"))?"JKSSB JA":"Custom";setFiles(next);setPattern(first);setTarget(Math.min(80,maxQuestions(banksFor(next,first))));setLoaded(true);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[navigate,refresh]);
  const available=banksFor(files,pattern),total=target,limit=maxQuestions(available),totalMarks=round(total*marks);
  const terms=search.toLowerCase().split(",").map(t=>t.trim()).filter(Boolean);
@@ -176,8 +177,8 @@ export default function MockTestSetup(){
   try{
    const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
    const selections=activeFiles.map(f=>{
-    if(sectionShuffleSettings[f.filename]){const {startIndex,endIndex}=questionRanges[f.filename];return {filename:f.filename,mode:"range",startIndex,endIndex};}
-    return {filename:f.filename,mode:"difficulty",counts:Object.fromEntries([0,1,2].map(l=>[l,questionCounts[f.filename]?.[l]||0]))};
+    if(sectionShuffleSettings[f.filename]){const {startIndex,endIndex}=questionRanges[f.filename];return {filename:f.filename,mode:"range",startIndex,endIndex,shuffleQuestions};}
+    return {filename:f.filename,mode:"difficulty",shuffleQuestions,counts:Object.fromEntries([0,1,2].map(l=>[l,questionCounts[f.filename]?.[l]||0]))};
    });
    const response=await fetch(base+"/api/question-bank/select",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selections}),signal:AbortSignal.timeout(30000)});
    if(!response.ok)throw new Error("Could not select mock questions");
@@ -190,8 +191,8 @@ export default function MockTestSetup(){
    const ordered=activeFiles.flatMap(f=>questions.filter(q=>q.section===f.filename));
    if(sectional&&(ordered.length!==total||activeFiles.some(f=>ordered.filter(q=>q.section===f.filename).length!==countFor(f))))throw new Error("Section order could not be verified");
    const quiz=sectional?ordered:questions;
-   const {progress,serverNow}=await studyRequest("mock-start",{examName:(examName.trim()||new Date().toLocaleDateString("en-GB").replaceAll("/","-"))+" (Mock)",questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration,marks,penalty,pattern,review,sections,sectionTiming:"switchable"},owner);
-   for(const [k,v] of [["practiceMode",false],["retryMode",false],["enableDrawing",false],["quizTime",duration],["shuffleAnswerOptions",shuffle]])if(!await dataManager.setUserSetting(k,v))throw new Error("Could not save mock settings");
+   const {progress,serverNow}=await studyRequest("mock-start",{examName:(examName.trim()||new Date().toLocaleDateString("en-GB").replaceAll("/","-"))+" (Mock)",questionIds:quiz.map(q=>q.questionId),optionOrders:quiz.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration,marks,penalty,pattern,review,sections,shuffleQuestions,shuffleAnswerOptions:shuffle,sectionTiming:"switchable"},owner);
+   for(const [k,v] of [["practiceMode",false],["retryMode",false],["enableDrawing",false],["quizTime",duration],["shuffleAnswerOptions",shuffle],["shuffleQuestions",shuffleQuestions]])if(!await dataManager.setUserSetting(k,v))throw new Error("Could not save mock settings");
    if(!await dataManager.setExamData("finalQuiz",quiz)||!await dataManager.setFileImageMap(result.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now()-(serverNow-progress.startedAt),examName:(examName.trim()||new Date().toLocaleDateString("en-GB").replaceAll("/","-"))+" (Mock)",mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}}))throw new Error("Could not save mock test");
    navigate("/exam");
   }catch(e){setError(e.message);}finally{setBusy(false);}
@@ -256,7 +257,7 @@ export default function MockTestSetup(){
                           onChange={(e) => handleSectionShuffleToggle(file.name, e.target.checked)}
                         />
                         <span className="checkbox-custom"></span>
-                        <span className="shuffle-label">No Shuffle</span>
+                        <span className="shuffle-label">Question Range</span>
                       </label>
                     </div>
                   </div>
@@ -397,8 +398,11 @@ export default function MockTestSetup(){
  <div className="vn-mock-config-heading"><MockExamIcon name="settings"/><h3>Configuration</h3></div>
  <ExamNameField value={examName} onChange={setExamName} mode="Mock"/>
  <div className="vn-mock-config-grid" role="group" aria-label="Mock configuration">
+ <div className="vn-mock-config-card lavender vn-mock-shuffle-card">
+  <span className="vn-mock-config-card-top"><MockExamIcon name="shuffle"/></span><span className="vn-mock-config-label">Shuffle</span>
+  <ShuffleChoices questions={shuffleQuestions} options={shuffle} onQuestions={setShuffleQuestions} onOptions={setShuffle}/>
+ </div>
  {[
-  {label:"Shuffle Options",icon:"shuffle",tone:"lavender",checked:shuffle,set:setShuffle},
   {label:"Mark for Review",icon:"review",tone:"blue",checked:review,set:setReview},
   {label:"Sectional Timer",icon:"timer",tone:"orange",checked:sectional,set:setSectional}
  ].map(item=><button key={item.label} type="button" className={"vn-mock-config-card "+item.tone} aria-pressed={item.checked} onClick={()=>item.set(v=>!v)}>

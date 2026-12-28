@@ -527,13 +527,15 @@ function ResultPage() {
                   'retryQuestions', 'currentRetryIndex', 'retryStats'].map(key => dataManager.deleteExamResults(key))
               ]);
               if (cleared.some(result => !result)) throw new Error('Could not reset quiz attempt.');
-              if (await dataManager.getUserSetting('shuffleAnswerOptions', false)) {
+              if (previousMeta?.quizSettings?.shuffleAnswerOptions ?? await dataManager.getUserSetting('shuffleAnswerOptions', false)) {
                 const saved = await dataManager.setExamData('finalQuiz', shuffleAnswerOptions(quiz));
                 if (!saved) throw new Error('Could not save shuffled quiz.');
               }
               if(accountRetake){
                 if(aspirantToken()!==owner)throw new Error('Aspirant session changed.');
                 if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint,retakeOf:previousMeta.aspirantAttemptId,examName:previousMeta.examName,...(previousMeta.quizSettings?{quizSettings:previousMeta.quizSettings}:{})}))throw new Error('Could not initialize account retake.');
+              }else if(previousMeta?.quizSettings){
+                if(!await dataManager.setExamData('examMeta',{startedAt:Date.now(),quizSettings:previousMeta.quizSettings}))throw new Error('Could not restore retake configuration.');
               }
               navigate('/exam', { replace: true });
             } catch (error) {

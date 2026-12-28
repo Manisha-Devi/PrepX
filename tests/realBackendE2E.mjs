@@ -91,11 +91,16 @@ try{
  assert.equal(await page.locator(".config-practice input").isChecked(),false);
  await page.locator(".config-practice").click();
  assert.ok(await page.locator(".config-practice input").isChecked());
+ const questionShuffle=page.getByRole("checkbox",{name:"Shuffle Questions"}),optionShuffle=page.getByRole("checkbox",{name:"Shuffle Options"});
+ assert.equal(await questionShuffle.isChecked(),false);assert.equal(await optionShuffle.isChecked(),false);
+ await questionShuffle.check();assert.equal(await optionShuffle.isChecked(),false);
+
  await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
  const pending=page.waitForResponse(res=>res.url().endsWith("/api/auth/practice-progress")&&res.status()===200);
  await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
  await page.waitForURL("**/exam");
  const initial=(await (await pending).json()).progress;
+ assert.equal(initial.quizSettings.shuffleQuestions,true);assert.equal(initial.quizSettings.shuffleAnswerOptions,false);
  await page.locator(".katex").first().waitFor();
  assert.equal(await page.evaluate(()=>window.__realXss),undefined);
  assert.equal(await page.locator("img[onerror]").count(),0);

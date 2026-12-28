@@ -353,8 +353,8 @@ export async function startHistoryRetake(recovered,owner=aspirantToken()){
   const mock=record.mock;
   if(!mock||!Number.isInteger(mock.duration))throw new Error("Original mock configuration is unavailable.");
   const sections=mock.windows?.map(w=>({count:w.end-w.start,minutes:w.to-w.from}))??null;
-  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,sectionTiming:sections?"switchable":undefined,retakeOf:record.attemptId,examName:record.examName},owner);
-  settings={practiceMode:false,quizTime:mock.duration,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false};
+  const {progress,serverNow}=await studyRequest("mock-start",{questionIds:questions.map(q=>q.questionId),optionOrders:questions.map(q=>q.originalOptionIndices??q.options.map((_,i)=>i)),duration:mock.duration,marks:mock.marks,penalty:mock.penalty,pattern:mock.pattern,review:mock.review,sections,shuffleQuestions:mock.shuffleQuestions,shuffleAnswerOptions:mock.shuffleAnswerOptions,sectionTiming:sections?"switchable":undefined,retakeOf:record.attemptId,examName:record.examName},owner);
+  settings={practiceMode:false,quizTime:mock.duration,retryMode:false,enableDrawing:false,shuffleAnswerOptions:!!mock.shuffleAnswerOptions,shuffleQuestions:!!mock.shuffleQuestions};
   meta={examName:record.examName,startedAt:Date.now()-(serverNow-progress.startedAt),mock:{...progress.mock,attemptId:progress.attemptId,session:fingerprint,serverVersion:progress.version,deadline:progress.deadline,serverOffset:serverNow-Date.now()}};
  }else{
   settings=quizSettingsForRetake(record,questions.length);if(!settings)return false;

@@ -26,7 +26,7 @@ jobs:
           name: dependency-security-audit
           path: npm-audit-*.json
       - run: npm run build
-      - run: node --test tests/indexedDBMigration.test.mjs tests/aspirantRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs tests/productionRelease.test.mjs tests/brand.test.mjs
+      - run: node --test tests/indexedDBMigration.test.mjs tests/aspirantRecovery.test.mjs tests/authGateway.test.mjs tests/apiOptimization.test.mjs tests/browserCoverage.test.mjs tests/productionRelease.test.mjs tests/brand.test.mjs tests/shuffleQuestions.test.mjs
       - run: npm install --no-save --package-lock=false --legacy-peer-deps playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Run aspirant visual smoke
@@ -47,7 +47,7 @@ jobs:
       - name: Checkout tested backend for real integration
         uses: actions/checkout@v4
         with:
-          ref: 68c58af5398c9207080110293843c7433697997c
+          ref: fe3e5129b33bd75100092b1ccbdde01e730fe1cc
           path: phase10-backend
       - run: npm ci --prefix phase10-backend
       - name: Build local integration bundle and run actual HTTPS E2E

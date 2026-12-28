@@ -1,3 +1,5 @@
+import ShuffleChoices from "../components/ShuffleChoices";
+import {selectLocalSection} from "../utils/shuffleQuestions";
 import ExamNameField from "../components/ExamNameField";
 import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
@@ -47,6 +49,7 @@ function SectionSetupPage() {
   const [enableDrawing, setEnableDrawing] = useState(false);
   const [retryMode, setRetryMode] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
+  const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [questionRanges, setQuestionRanges] = useState({});
   const [sectionShuffleSettings, setSectionShuffleSettings] = useState({});
   const navigate = useNavigate();
@@ -282,6 +285,7 @@ function SectionSetupPage() {
             return {
               filename: file.name,
               mode: 'range',
+              shuffleQuestions,
               startIndex: range?.startIndex,
               endIndex: range?.endIndex
             };
@@ -290,6 +294,7 @@ function SectionSetupPage() {
           return {
             filename: file.name,
             mode: 'difficulty',
+            shuffleQuestions,
             counts: questionCounts[fileIndex] || { 0: 0, 1: 0, 2: 0 }
           };
         });
@@ -312,30 +317,10 @@ function SectionSetupPage() {
         }
       } else {
         quizData.forEach((file, fileIndex) => {
-          const isNoShuffle = sectionShuffleSettings[fileIndex] || false;
-
-          if (isNoShuffle) {
-            const range = questionRanges[fileIndex];
-            if (range && range.startIndex && range.endIndex) {
-              const startIdx = range.startIndex - 1;
-              const endIdx = range.endIndex - 1;
-              const rangeQuestions = file.questions
-                .slice(startIdx, endIdx + 1)
-                .map(q => ({ ...q, section: file.name }));
-              selectedQuestions.push(...rangeQuestions);
-            }
-          } else {
-            const sectionQuestions = [];
-            [0, 1, 2].forEach(level => {
-              const count = questionCounts[fileIndex]?.[level] || 0;
-              const filtered = file.questions.filter(q => q.level === level);
-              shuffleArray(filtered);
-              const picked = filtered.slice(0, count).map(q => ({ ...q, section: file.name }));
-              sectionQuestions.push(...picked);
-            });
-            shuffleArray(sectionQuestions);
-            selectedQuestions.push(...sectionQuestions);
-          }
+          const selection = sectionShuffleSettings[fileIndex]
+            ? {mode:"range",...questionRanges[fileIndex],shuffleQuestions}
+            : {mode:"difficulty",counts:questionCounts[fileIndex],shuffleQuestions};
+          selectedQuestions.push(...selectLocalSection(file.questions,selection).map(q=>({...q,section:file.name})));
         });
       }
 
@@ -358,14 +343,14 @@ function SectionSetupPage() {
       await dataManager.setUserSetting('enableDrawing', enableDrawing);
       await dataManager.setUserSetting('retryMode', retryMode);
 
-      await dataManager.setUserSetting('shuffleAnswerOptions', shuffleOptions);
+      if(!await dataManager.setUserSetting('shuffleAnswerOptions', shuffleOptions)||!await dataManager.setUserSetting('shuffleQuestions', shuffleQuestions))throw new Error('Could not save shuffle settings.');
       const saved = await dataManager.setExamData('finalQuiz', shuffleOptions ? shuffleAnswerOptions(selectedQuestions) : selectedQuestions);
       if (!saved) throw new Error('Could not save the selected quiz in this browser.');
       const session = aspirantSetup?setupOwner:null;
       const eligible = aspirantSetup && session && aspirantToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
       if(aspirantSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
       if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize quiz state");
-      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), ...(aspirantSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
+      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), quizSettings:{practiceMode,quizTime:Math.min(300,validQuizTime),retryMode,enableDrawing,shuffleAnswerOptions:shuffleOptions,shuffleQuestions}, ...(aspirantSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
       navigate('/exam');
     } catch (error) {
       console.error('Could not start quiz:', error);
@@ -517,7 +502,7 @@ function SectionSetupPage() {
                           onChange={(e) => handleSectionShuffleToggle(fileIndex, e.target.checked)}
                         />
                         <span className="checkbox-custom"></span>
-                        <span className="shuffle-label">No Shuffle</span>
+                        <span className="shuffle-label">Question Range</span>
                       </label>
                     </div>
                   </div>
@@ -700,12 +685,11 @@ function SectionSetupPage() {
               <input type="checkbox" checked={enableDrawing} onChange={(e) => setEnableDrawing(e.target.checked)} />
               <span className="checkbox-custom" aria-hidden="true"></span>
             </label>
-            <label className="config-item config-checkbox config-card config-shuffle">
+            <div className="config-item config-card config-shuffle">
               <span className="config-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c5 0 7-12 12-12h3m-4-4 4 4-4 4"/></svg></span>
               <span className="config-label">Shuffle</span>
-              <input type="checkbox" checked={shuffleOptions} onChange={(e) => setShuffleOptions(e.target.checked)} />
-              <span className="checkbox-custom" aria-hidden="true"></span>
-            </label>
+              <ShuffleChoices questions={shuffleQuestions} options={shuffleOptions} onQuestions={setShuffleQuestions} onOptions={setShuffleOptions}/>
+            </div>
             <label className="config-item config-checkbox config-card config-retry">
               <span className="config-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/></svg></span>
               <span className="config-label">Retry</span>
@@ -781,13 +765,6 @@ function SectionSetupPage() {
 
     </div>
   );
-}
-
-function shuffleArray(arr) {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
 }
 
 export default SectionSetupPage;

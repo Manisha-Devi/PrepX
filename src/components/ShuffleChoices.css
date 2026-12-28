@@ -1,0 +1,6 @@
+.prepx-shuffle-choices{display:grid;grid-template-columns:1fr;gap:4px;width:max-content;max-width:100%;text-align:left}
+.prepx-shuffle-choice{display:flex!important;align-items:center;gap:6px;min-height:28px;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;margin:0;color:inherit}
+.prepx-shuffle-choice input[type=checkbox]{position:static!important;display:block!important;opacity:1!important;appearance:auto!important;accent-color:currentColor;width:17px!important;height:17px!important;min-width:17px!important;margin:0!important;cursor:pointer}
+.prepx-shuffle-choice input:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.section-page .quiz-config-bar .config-shuffle .prepx-shuffle-choices{margin-inline:auto}
+.sd.vn-mock .vn-mock-config-grid .vn-mock-shuffle-card:has(input:checked){border-color:currentColor}
