@@ -1,3 +1,5 @@
+import {Decision,I,Login,Dashboard,Frame} from "./Workspace";
+export {Dashboard};
 import React,{useState,useEffect} from "react";
 import {railwayOrigin} from "../apiOrigin.js";
 import "./panel.css";
@@ -10,7 +12,9 @@ const exams=files=>[...new Set(["JKSSB JA","JKSSB Constable","JKSSB FAA",...file
 const base=(import.meta.env.VITE_API_BASE_URL||railwayOrigin).replace(/\/+$/,"")+"/api/panel/";
 export default function Panel(){
  const [token,setToken]=useState(""),[data,setData]=useState(null),[page,setPage]=useState(0),[notice,message]=useState(""),[busy,lock]=useState(false),[night,theme]=useState(false);
- function clear(){setToken("");setData(null);setPage(0);}
+ const [decision,show]=useState(null);
+ const ask=options=>new Promise(resolve=>show({...options,finish:value=>{show(null);resolve(value);}}));
+ function clear(){show(null);setToken("");setData(null);setPage(0);}
  useEffect(()=>{
   if(!token)return;
   const timer=setTimeout(()=>{clear();message("Session expired. Sign in again.");},3600000);
@@ -30,65 +34,55 @@ export default function Panel(){
  }
  const reload=async key=>setData(await api("summary",null,key));
  const save=async(route,body)=>{await api(route,body);await reload();message("Changes saved.");};
+
+ const go=i=>{setPage(i);message("");window.scrollTo(0,0);};
  const Page=[Dashboard,Aspirants,Banks,Folders][page];
  return <div className={"px-admin"+(night?" night":"")}>
- {!token||!data?<form className="pa-login" onSubmit={e=>{
+ {!token||!data?<Login {...{busy,notice}} submit={e=>{
   e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));
   run(async()=>{const r=await api("login",values);await reload(r.token);setToken(r.token);});
- }}>
- <strong>PrepX</strong><h1>Admin sign in</h1>
- <label>Email<input type="email" name="email" autoComplete="username" required/></label>
- <label>Password<input type="password" name="password" autoComplete="current-password" required/></label>
- <button disabled={busy}>{busy?"Signing in…":"Sign in"}</button>
- <p role="alert">{notice}</p></form>:
- <div className="pa-frame">
- <aside><strong>PrepX</strong><small>Administration</small>
- <nav>{sections.map((s,i)=><button key={s} disabled={busy} aria-current={page===i?"page":undefined} onClick={()=>{setPage(i);message("");}}>{s}</button>)}</nav></aside>
- <main><div className="pa-row"><h1>{sections[page]}</h1>
- <button onClick={()=>theme(!night)}>{night?"Light":"Dark"}</button>
- <button disabled={busy} onClick={()=>run(()=>reload())}>Refresh</button>
- <button disabled={busy} onClick={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>Sign out</button></div>
- <div role="status">{busy?"Working…":notice}</div>
- <fieldset disabled={busy}><Page {...data} {...{run,api,save,message,reload}}/></fieldset>
- </main></div>}
+
+ }}/>:<Frame {...{sections,page,go,night,theme,busy,notice}} refresh={()=>run(()=>reload())} logout={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>
+ <Page {...data} {...{run,api,save,message,reload,go,ask}}/></Frame>}
+ {decision&&<Decision {...decision}/>}
  </div>;
 }
-
-export function Dashboard({users,files,storage}){
- const [days,period]=useState(1);
- const since=Date.now()-days*86400000;
- const attempts=users.flatMap(u=>u.attempts).filter(a=>a.completedAt>=since);
- return <><div className="pa-row">{[1,7,30].map(d=><button key={d} aria-pressed={days===d} onClick={()=>period(d)}>Last {d===1?"24 hours":d+" days"}</button>)}</div>
- <div className="pa-cards">{[
- ["Total aspirants",users.length],["New registrations",users.filter(u=>u.createdAt>=since).length],
- ["Active aspirants",users.filter(u=>u.logins?.some(t=>t>=since)||u.attempts.some(a=>a.completedAt>=since)).length],
- ["Total questions",files.reduce((n,f)=>n+f.questionCount,0)],
- ...["Practice","Exam","Mock"].map(m=>[m+" attempts",attempts.filter(a=>a.mode===m).length]),
- ["API status","Online"],["Volume used",((storage.total-storage.free)/1073741824).toFixed(2)+" GB"]
- ].map(([k,v])=><article key={k}>{k}<strong>{v}</strong></article>)}</div>
- <p>Activity counts sign-ins and completed attempts. Totals include all dates.</p>
- <article><h2>Completed attempts</h2>{["Practice","Exam","Mock"].map(m=><label key={m}>{m}<progress max={attempts.length||1} value={attempts.filter(a=>a.mode===m).length}/></label>)}</article></>;
+function Search({value,onChange,label}){
+ return <div className="px-input"><I name="search"/><input type="search" aria-label={label} placeholder={label} value={value} onChange={e=>onChange(e.target.value)}/></div>;
 }
-
-export function Aspirants({users,save,run}){
- const [q,search]=useState(""),[status,filter]=useState("All");
- return <><div className="pa-row"><input placeholder="Search name, ID, email or mobile" value={q} onChange={e=>search(e.target.value)}/><select value={status} onChange={e=>filter(e.target.value)}>{["All","Enabled","Blocked"].map(s=><option key={s}>{s}</option>)}</select></div>
- {users.filter(u=>(status==="All"||!!u.blocked===(status==="Blocked"))&&[u.name,u.email,u.mobile,u.id].join(" ").toLowerCase().includes(q.toLowerCase())).map(u=>
- <details key={u.id}><summary>{u.name} · {u.email} · {u.blocked?"Blocked":u.verified?"Verified":"Unverified"}</summary>
+function Pager({n,total,set}){
+ return total>12?<div className="px-line"><small>{n*12+1}–{Math.min(total,n*12+12)} of {total}</small>
+ <button disabled={!n} onClick={()=>set(n-1)}>Previous</button><button disabled={12*(n+1)>=total} onClick={()=>set(n+1)}>Next</button></div>:null;
+}
+export function Aspirants({ask,users,save,run}){
+ const [q,search]=useState(""),[status,filter]=useState("All"),[page,move]=useState(0);
+ const list=users.filter(u=>(status==="All"||!!u.blocked===(status==="Blocked"))&&[u.name,u.email,u.mobile,u.id].join(" ").toLowerCase().includes(q.toLowerCase())).sort((a,b)=>b.createdAt-a.createdAt);
+ const n=Math.min(page,Math.max(0,Math.ceil(list.length/12)-1));
+ return <article><div className="px-line"><h2>Accounts ({list.length})</h2>
+ <Search value={q} onChange={v=>{search(v);move(0);}} label="Name, email, mobile or ID"/>
+ <select value={status} aria-label="Account status" onChange={e=>{filter(e.target.value);move(0);}}>{["All","Enabled","Blocked"].map(v=><option key={v} value={v}>{v==="All"?"All accounts":v}</option>)}</select></div>
+ <div className="px-people px-head"><span>Aspirant</span><span>Status</span><span>Attempts</span><span>Joined</span></div>
+ {list.slice(n*12,n*12+12).map(u=><details key={u.id}><summary className="px-people">
+ <span className="px-person"><i>{u.name?.[0]}</i><span><b>{u.name}</b><small>{u.email}</small></span></span>
+ <span className={"px-badge"+(u.blocked?" bad":u.verified?"":" muted")}>{u.blocked?"Blocked":u.verified?"Verified":"Unverified"}</span>
+ <span>{u.attempts.length}</span><span>{new Date(u.createdAt).toLocaleDateString("en-IN")}</span><I name="next" size={16}/></summary>
+ <div className="px-detail">
  <p>{u.id} · {u.mobile} · Joined {date(u.createdAt)}</p>
- <div className="pa-row">{[u.blocked?"unblock":"block","logout","delete"].map(action=><button key={action} onClick={()=>{
- if(!window.confirm(action+" account "+u.email+"?"))return;
- const confirm=action==="delete"?window.prompt("Permanent deletion. Type "+u.email):undefined;
+ <div className="pa-row">{[u.blocked?"unblock":"block","logout","delete"].map(action=><button className={action==="delete"?"danger":""} key={action} onClick={async()=>{
+ const removing=action==="delete";
+ const title={delete:"Delete account permanently?",logout:"Log out all devices?",block:"Block this aspirant?",unblock:"Unblock this aspirant?"}[action];
+ if(!await ask({title,detail:u.email,danger:removing}))return;
+ const confirm=removing?await ask({title:"Confirm deletion",detail:"This permanently removes the account and its study history.",label:"Type "+u.email,accept:"Delete permanently",danger:true}):undefined;
  if(confirm!==null)run(()=>save("aspirant",{id:u.id,action,confirm}));
- }}>{action==="logout"?"Log out all devices":action==="delete"?"Delete permanently":action}</button>)}</div>
+ }}>{action==="logout"?"Log out all devices":action==="delete"?"Delete permanently":action==="block"?"Block":"Unblock"}</button>)}</div>
  <h3>Devices ({u.devices.length})</h3>{u.devices.map(d=><p key={d.deviceId}>{d.deviceId} · {date(d.createdAt)}</p>)}
  <h3>Recent logins</h3>{u.logins?.map(t=><p key={t}>{date(t)}</p>)}
- <h3>Completed attempts ({u.attempts.length})</h3>{u.attempts.map((a,i)=><p key={i}>{a.name||a.mode} · {a.score??"—"}% · {date(a.completedAt)}</p>)}</details>)}
- {!users.length&&<p>No aspirants yet.</p>}</>;
-}
+ <h3>Completed attempts ({u.attempts.length})</h3>{u.attempts.map((a,i)=><p key={i}>{a.name||a.mode} · {a.score??"—"}% · {date(a.completedAt)}</p>)}</div></details>)}
 
+ {!list.length&&<p>No matching accounts.</p>}<Pager n={n} total={list.length} set={move}/></article>;
+}
 const empty=()=>({question:"",options:["","","",""],answer:0,level:0,explanation:""});
-export function Banks({files,api,run,reload,message,catalog}){
+export function Banks({ask,files,api,run,reload,message,catalog}){
  const [file,set]=useState(null),[i,pick]=useState(0),[q,search]=useState("");
  const open=async(name,version="")=>{
   const result=await api("bank?"+new URLSearchParams({name,version}));
@@ -102,74 +96,92 @@ export function Banks({files,api,run,reload,message,catalog}){
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify({metadata:m,questions:items},null,2)],{type:"application/json"}));a.download=file.filename+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
  };
- if(!file)return <>
- <div className="pa-row"><input placeholder="Find a file" value={q} onChange={e=>search(e.target.value)}/>
- <button onClick={()=>{const filename=prompt("New JSON filename")?.trim().replace(/\.json$/i,"");if(filename){pick(0);set({filename,questions:[empty()],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}>New file</button></div>
- <article><label>Upload new JSON files<input type="file" accept=".json" multiple onChange={e=>{
+
+ const [page,move]=useState(0);
+ const list=files.filter(f=>[f.filename,...pathOf(f,catalog)].join(" ").toLowerCase().includes(q.toLowerCase()));
+ const n=Math.min(page,Math.max(0,Math.ceil(list.length/12)-1));
+ if(!file)return <article><div className="px-line"><h2>Files ({list.length})</h2>
+ <Search value={q} onChange={v=>{search(v);move(0);}} label="Find a file or folder"/>
+ <button className="primary" onClick={async()=>{const filename=(await ask({title:"New question file",label:"File name",detail:"The .json extension is added automatically.",accept:"Create file"}))?.trim().replace(/\.json$/i,"");if(filename){pick(0);set({filename,questions:[empty()],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}><I name="plus"/>New file</button>
+ <label className="px-upload"><I name="upload"/>Upload JSON<input type="file" accept=".json" multiple onChange={async e=>{
  const uploads=Array.from(e.target.files);e.target.value="";
- if(uploads.length&&confirm("Validate and add "+uploads.length+" files? Existing files will be skipped."))run(async()=>{
+ if(uploads.length&&await ask({title:"Import "+uploads.length+" files?",detail:"Each file will be validated. Existing files will be skipped.",accept:"Import"}))run(async()=>{
  const errors=[];for(const f of uploads)try{
  const data=JSON.parse(await f.text());
  await api("bank",{filename:f.name.replace(/\.json$/i,""),metadata:data.metadata,questions:data.questions??data});
  }catch(error){errors.push(f.name+" · "+error.message);}
  await reload();message((uploads.length-errors.length)+" imported. "+errors.join(" "));
  });
- }}/></label></article>
- {files.filter(f=>f.filename.toLowerCase().includes(q.toLowerCase())).map(f=><button className="pa-file" key={f.filename} onClick={()=>run(()=>open(f.filename))}>{f.filename} <b>{f.questionCount} MCQs</b></button>)}</>;
- return <><div className="pa-row"><button onClick={()=>{if(confirm("Close editor and discard unsaved changes?"))set(null);}}>Back</button><h2>{file.filename}</h2><button onClick={download}>Download JSON</button>
- {file.updatedAt&&<select value={file.version} onChange={e=>{const version=e.target.value;if(confirm("Switch version and discard unsaved changes?"))run(()=>open(file.filename,version));}}><option value="">Current version</option>{file.versions.map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}</select>}</div>
- <fieldset disabled={!!file.version}>
- <article><label>Title<input value={m.title||""} onChange={e=>meta({title:e.target.value})}/></label>
+ }}/></label></div>
+
+ <div className="px-files px-head"><span>Question file</span><span>Folder</span><span>MCQs</span></div>
+ {list.slice(n*12,n*12+12).map(f=><button className="px-files" key={f.filename} onClick={()=>run(()=>open(f.filename))}>
+ <span className="px-person"><i><I name="file"/></i><b>{f.filename}</b></span><small>{pathOf(f,catalog).join(" / ")||"Other Question Banks"}</small><span className="px-badge muted">{f.questionCount}</span><I name="next" size={16}/></button>)}
+ {!list.length&&<p>No files found.</p>}<Pager n={n} total={list.length} set={move}/></article>;
+ return <><div className="pa-row"><button onClick={async()=>{if(await ask({title:"Close editor?",detail:"Unsaved changes will be lost.",accept:"Close editor"}))set(null);}}>Back</button><h2>{file.filename}</h2><button onClick={download}>Download JSON</button>
+ {file.updatedAt&&<select value={file.version} onChange={async e=>{const version=e.target.value;if(await ask({title:"Switch version?",detail:"Unsaved changes will be lost.",accept:"Switch"}))run(()=>open(file.filename,version));}}><option value="">Current version</option>{file.versions.map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}</select>}</div>
+ <div className="px-editor"><fieldset disabled={!!file.version}>
+ <article><h2>File details</h2><label>Title<input value={m.title||""} onChange={e=>meta({title:e.target.value})}/></label>
  <label>Exams, separated by commas<input key={file.filename+file.version} defaultValue={m.exams?.join(", ")} onChange={e=>meta({exams:split(e.target.value)})}/></label>
  <label>Folder path<input disabled={!!file.updatedAt} defaultValue={pathOf(file,catalog).join(" / ")} onChange={e=>meta({index:split(e.target.value,"/")})}/></label>
- <div className="pa-row"><select value={i} onChange={e=>pick(+e.target.value)}>{items.map((v,n)=><option key={n} value={n}>{n+1}. {v.question.slice(0,48)}</option>)}</select>
+ </article><article><h2>Question {i+1} of {items.length}</h2><div className="pa-row"><select aria-label="Select question" value={i} onChange={e=>pick(+e.target.value)}>{items.map((v,n)=><option key={n} value={n}>{n+1}. {v.question.slice(0,48)}</option>)}</select>
  <button onClick={()=>{set({...file,questions:[...items,empty()]});pick(items.length);}}>Add MCQ</button>
- <button disabled={items.length===1} onClick={()=>{if(confirm("Remove question? Save to apply.")){set({...file,questions:items.filter((_,n)=>i!==n)});pick(Math.max(0,i-1));}}}>Delete MCQ</button></div>
+ <button disabled={items.length===1} onClick={async()=>{if(await ask({title:"Remove question "+(i+1)+"?",detail:"The change takes effect when you publish.",accept:"Remove",danger:true})){set({...file,questions:items.filter((_,n)=>i!==n)});pick(Math.max(0,i-1));}}}>Delete MCQ</button></div>
  <label>Question<textarea value={item.question} onChange={e=>update({question:e.target.value})}/></label>
  {duplicate>=0&&<p role="alert">Duplicate of question {duplicate+1}</p>}
- {item.options.map((v,n)=><label className="pa-row" key={n}><input type="radio" name="answer" checked={item.answer===n} onChange={()=>update({answer:n})}/><input aria-label={"Option "+(n+1)} value={v} onChange={e=>update({options:item.options.map((x,k)=>k===n?e.target.value:x)})}/></label>)}
+ <small>Select the radio button next to the correct answer.</small>{item.options.map((v,n)=><label className="pa-row" key={n}><input aria-label={"Correct answer "+(n+1)} type="radio" name="answer" checked={item.answer===n} onChange={()=>update({answer:n})}/><input aria-label={"Option "+(n+1)} value={v} onChange={e=>update({options:item.options.map((x,k)=>k===n?e.target.value:x)})}/></label>)}
  <div className="pa-row"><button disabled={item.options.length>=6} onClick={()=>update({options:[...item.options,""]})}>Add option</button><button disabled={item.options.length<=2} onClick={()=>update({options:item.options.slice(0,-1),answer:Math.min(item.answer,item.options.length-2)})}>Remove last</button>
  <select value={item.level} onChange={e=>update({level:+e.target.value})}>{["Easy","Medium","Hard"].map((v,n)=><option key={v} value={n}>{v}</option>)}</select></div>
  <label>Explanation<textarea value={item.explanation||""} onChange={e=>update({explanation:e.target.value})}/></label>
- <button onClick={()=>run(async()=>{
+ <button className="primary" onClick={()=>run(async()=>{
  if(items.some(v=>v.options.some(o=>!o.trim())))throw Error("Fill all options before saving.");
  if(!m.exams?.length&&file.metadata)throw Error("Enter an exam.");
- if(!confirm("Publish changes to "+file.filename+"?"))return;
+ if(!await ask({title:"Publish changes?",detail:file.filename+" · "+items.length+" questions",accept:"Publish"}))return;
  await api("bank",{filename:file.filename,metadata:m,questions:items,updatedAt:file.updatedAt});await open(file.filename);await reload();message("Published.");
  })}>Validate & publish</button></article></fieldset>
- <article><h3>Question preview</h3><p>{item.question}</p>{item.options.map((v,n)=><p key={n}>{n===item.answer?"✓ ":"○ "}{v}</p>)}<p>{item.explanation}</p></article></>;
+
+ <article className="px-preview"><h2><I name="eye"/> Live preview</h2><h3>{item.question||"Enter a question to start"}</h3>
+ {item.options.map((v,n)=><p className={n===item.answer?"correct":""} key={n}><b>{String.fromCharCode(65+n)}</b>{v||"Option "+(n+1)}</p>)}
+ {item.explanation&&<><h3>Explanation</h3>{item.explanation}</>}</article></div></>;
 }
 
 const key=JSON.stringify;
 const under=(p,root)=>root.every((v,i)=>p[i]===v);
 const unique=paths=>[...new Map(paths.map(p=>[key(p),p])).values()];
-export function Folders({files,catalog,run,save,message}){
+export function Folders({ask,files,catalog,run,save,message}){
  const choices=exams(files);
  const c={paths:[],order:[],hidden:[],disabled:[],defaultExam:"JKSSB JA",...catalog};
  const paths=files.map(f=>[f.filename,pathOf(f,c)]);
  const folders=unique([...c.order,...paths.map(([,p])=>p)].flatMap(p=>p.map((_,i)=>p.slice(0,i+1))));
  const commit=patch=>run(()=>save("catalog",{...c,...patch}));
- const change=(p,remove=false)=>{
-  const next=remove?[]:split(prompt("Folder path, separated by /",p.join("/"))||"","/");
+ const change=async(p,remove=false)=>{
+  const value=remove?"":await ask({title:p.length?"Rename or move folder":"New folder",label:"Folder path",initial:p.join("/"),detail:"Separate levels with /, for example Math / Algebra.",accept:p.length?"Save changes":"Create folder"});
+  if(value===null)return;
+  const next=split(value,"/");
   if(!remove&&(!next.length||folders.some(f=>key(f)===key(next))||(p.length&&under(next,p))))return message("Choose a new, non-nested destination.");
   if(remove&&(paths.some(([,f])=>under(f,p))||folders.some(f=>f.length>p.length&&under(f,p))))return message("Move files and subfolders first.");
-  if(remove&&!confirm("Delete empty folder?"))return;
+  if(remove&&!await ask({title:"Delete empty folder?",detail:p.join(" / "),accept:"Delete",danger:true}))return;
   const move=f=>p.length&&under(f,p)?[...next,...f.slice(p.length)]:f;
   commit({order:p.length?folders.filter(f=>!remove||!under(f,p)).map(move):[...folders,next],hidden:c.hidden.filter(f=>!remove||!under(f,p)).map(move),paths:paths.map(([k,f])=>[k,move(f)])});
  };
- return <><article><label>Default exam<select value={c.defaultExam} onChange={e=>commit({defaultExam:e.target.value})}>{choices.map(v=><option key={v} disabled={c.disabled.includes(v)}>{v}</option>)}</select></label>
- <div className="pa-row">{choices.map(v=><button key={v} disabled={v===c.defaultExam} onClick={()=>commit({disabled:c.disabled.includes(v)?c.disabled.filter(x=>x!==v):[...c.disabled,v]})}>{v} · {c.disabled.includes(v)?"Off":"On"}</button>)}</div></article>
- <div className="pa-row"><h2>Folders</h2><button onClick={()=>change([])}>New folder</button></div><p>Folders are shared across exams. Drag a folder onto a sibling to reorder.</p>
+
+ const [view,select]=useState(0),[q,search]=useState("");
+ return <><article><div className="px-line"><h2>Exam visibility</h2><label className="px-default">Default exam <select value={c.defaultExam} onChange={e=>commit({defaultExam:e.target.value})}>{choices.map(v=><option key={v} disabled={c.disabled.includes(v)}>{v}</option>)}</select></label></div>
+ <div className="pa-row">{choices.map(v=><button key={v} role="switch" aria-checked={!c.disabled.includes(v)} disabled={v===c.defaultExam} onClick={()=>commit({disabled:c.disabled.includes(v)?c.disabled.filter(x=>x!==v):[...c.disabled,v]})}>{v}<em/></button>)}</div></article>
+ <article><div className="px-line"><div className="px-tabs">{["Folders","File locations"].map((v,i)=><button key={v} aria-pressed={view===i} onClick={()=>select(i)}>{v}</button>)}</div>
+ {!view?<button className="primary" onClick={()=>change([])}><I name="plus"/>New folder</button>:<Search value={q} onChange={search} label="Find a file"/>}</div>
+ {!view?<><p>Drag folders at the same level to reorder them, or use the up arrow.</p>
  {folders.map((p,i)=>{
  const hidden=c.hidden.some(f=>key(f)===key(p));
  const reorder=j=>{
- if(j<0||j>=folders.length||key(folders[j].slice(0,-1))!==key(p.slice(0,-1)))return;
+ if(!Number.isInteger(j)||j<0||j>=folders.length||key(folders[j].slice(0,-1))!==key(p.slice(0,-1)))return;
  const order=folders.slice();[order[j],order[i]]=[order[i],order[j]];commit({order});
  };
  const previous=folders.findLastIndex((f,j)=>j<i&&key(f.slice(0,-1))===key(p.slice(0,-1)));
  return <div key={key(p)} className="pa-row pa-file" draggable onDragStart={e=>e.dataTransfer.setData("text/plain",String(i))} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();reorder(parseInt(e.dataTransfer.getData("text/plain"),10));}}>
- <b>{p.join(" / ")}</b><button disabled={previous<0} onClick={()=>reorder(previous)}>↑</button>
- <button onClick={()=>change(p)}>Rename / move</button><button onClick={()=>commit({hidden:hidden?c.hidden.filter(f=>key(f)!==key(p)):[...c.hidden,p]})}>{hidden?"Show":"Hide"}</button><button onClick={()=>change(p,true)}>Delete</button></div>;
+ <b><I name="folder"/> {p.join(" / ")}</b><button aria-label="Move up" disabled={previous<0} onClick={()=>reorder(previous)}>↑</button>
+ <button onClick={()=>change(p)}><I name="edit" size={16}/>Rename / move</button><button onClick={()=>commit({hidden:hidden?c.hidden.filter(f=>key(f)!==key(p)):[...c.hidden,p]})}><I name={hidden?"eyeOff":"eye"} size={16}/>{hidden?"Show":"Hide"}</button><button className="danger" aria-label="Delete folder" onClick={()=>change(p,true)}><I name="trash" size={16}/></button></div>;
  })}
- <h2>File locations</h2>{paths.map(([k,p])=><label key={k}>{k}<select value={key(p)} onChange={e=>commit({paths:paths.map(([name,f])=>[name,name===k?JSON.parse(e.target.value):f])})}><option value="[]">Other Question Banks</option>{folders.map(f=><option value={key(f)} key={key(f)}>{f.join(" / ")}</option>)}</select></label>)}</>;
+
+ {!folders.length&&<p>No folders yet.</p>}</>:<>{paths.filter(([name])=>name.toLowerCase().includes(q.toLowerCase())).map(([k,p])=><label className="px-location" key={k}><I name="file"/>{k}<select value={key(p)} onChange={e=>commit({paths:paths.map(([name,f])=>[name,name===k?JSON.parse(e.target.value):f])})}><option value="[]">Other Question Banks</option>{folders.map(f=><option value={key(f)} key={key(f)}>{f.join(" / ")}</option>)}</select></label>)}</>}</article></>;
 }

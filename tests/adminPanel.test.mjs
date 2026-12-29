@@ -27,3 +27,25 @@ test("only /admin loads the isolated panel, no public navigation or signup",asyn
   }
  }finally{await vite.close();}
 });
+
+test("admin views render activity, compact navigation, pagination and confirmation controls",async()=>{
+ const vite=await createServer({configFile:false,server:{middlewareMode:true,hmr:false},optimizeDeps:{noDiscovery:true}});
+ try{
+  const {Frame,Decision,Dashboard}=await vite.ssrLoadModule("/src/admin/Workspace.jsx");
+  const {Aspirants,Banks,Folders}=await vite.ssrLoadModule("/src/admin/Panel.jsx");
+  const render=(view,props)=>renderToStaticMarkup(React.createElement(view,props));
+  const now=Date.now();
+  const data={users:Array.from({length:13},(_,id)=>({id,name:"Person "+id,email:"example"+id+"@example.test",createdAt:now,devices:[],attempts:[{mode:"Practice",completedAt:now}]})),files:Array.from({length:15},(_,n)=>({filename:"Sample "+n,questionCount:10,metadata:{index:["Math","Unit "+n]}})),catalog:{},storage:{total:1e9,free:5e8}};
+  const overview=render(Dashboard,data);
+  assert.match(overview,/13 total/);
+  assert.match(overview,/150/);
+  assert.doesNotMatch(overview,/NaN|Infinity/);
+  assert.match(render(Aspirants,data),/1–12 of 13/);
+  assert.match(render(Banks,data),/1–12 of 15/);
+  assert.match(render(Folders,data),/Math \/ Unit 14/);
+  const shell=render(Frame,{sections:["Dashboard","Aspirants","Question Bank","Folder Management"],page:0});
+  assert.equal((shell.match(/aria-current="page"/g)||[]).length,1);
+  assert.match(shell,/Switch theme/);
+  assert.match(render(Decision,{title:"New folder",label:"Folder path"}),/Folder path/);
+ }finally{await vite.close();}
+});
