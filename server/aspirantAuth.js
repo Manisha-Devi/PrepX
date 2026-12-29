@@ -487,7 +487,12 @@ function resumeMockClock(p,now){
       }
       const quizId=previous?.quizId||quizRoot(data,id,retakeOf,attemptId,questionIds,"practice");
       if(!quizId||(previous&&retakeOf&&quizRoot(data,id,retakeOf,attemptId,questionIds,"practice")!==quizId))return null;
-      if(previous?.quizSettings&&config&&JSON.stringify(previous.quizSettings)!==JSON.stringify(config))return null;
+      if(previous?.quizSettings&&config&&JSON.stringify(previous.quizSettings)!==JSON.stringify(config)){
+        // A legacy server did not store shuffleQuestions. Permit filling only that missing flag,
+        // with the normal attempt/version/question/option checks below. Never alter any saved setting.
+        const {shuffleQuestions,...legacyConfig}=config;
+        if(Object.hasOwn(previous.quizSettings,"shuffleQuestions")||typeof shuffleQuestions!=="boolean"||JSON.stringify(previous.quizSettings)!==JSON.stringify(legacyConfig))return null;
+      }
       if((previous?.version??0)!==version || (previous&&JSON.stringify(previous.questionIds)!==JSON.stringify(questionIds))) return null;
       if(previous&&JSON.stringify(previous.optionOrders??null)!==JSON.stringify(optionOrders??null))return null;
       if(!previous&&Object.keys(records).length>=50) return null;
