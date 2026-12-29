@@ -75,7 +75,7 @@ export function createBackupHandler({ dataDirectory, assetDirectory, resourceDir
       await withSnapshot(async () => {
         const zip = await buildBackup({ dataDirectory, assetDirectory, resourceDirectory });
         if (response.destroyed) return;
-        response.attachment("VidyaNeer_Backup_" + stamp + ".zip");
+        response.attachment("PrepX_Backup_" + stamp + ".zip");
         response.type("application/zip");
         await pipeline(zip.generateNodeStream({ streamFiles: true, compression: "DEFLATE", compressionOptions: { level: 3 } }), response);
       });

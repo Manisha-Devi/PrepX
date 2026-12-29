@@ -56,7 +56,7 @@ export async function restoreEncryptedBackup({source,destination,kind,key}){
  if(!path.isAbsolute(source)||!path.isAbsolute(destination))throw Error("Absolute restore paths required");
  if(await fs.lstat(destination).catch(e=>{if(e.code==="ENOENT")return null;throw e;}))throw Error("Restore destination already exists; choose a new directory");
  const bytes=decryptBackup(await readRegular(source,MAX_BACKUP_BYTES+128),kind,key);
- const stage=await fs.mkdtemp(path.join(path.dirname(destination),".vn-restore-"));
+ const stage=await fs.mkdtemp(path.join(path.dirname(destination),".prepx-restore-"));
  try{
   await fs.chmod(stage,0o700);
   if(kind==="aspirants"||kind==="students"){

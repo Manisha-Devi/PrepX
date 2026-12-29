@@ -8,7 +8,7 @@ import path from "node:path";
 import { openAspirantDatabase, privateAspirantDirectory } from "../server/aspirantDatabase.js";
 import { hashPassword, verifyPassword, newSessionToken, digestSessionToken } from "../server/aspirantSecurity.js";
 test("serialized writes, rollback, persistence and backup", async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(),"vidyaneer-"));
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(),"prepx-"));
  try {
   const db = await openAspirantDatabase(dir,{key:backupTestKey});
   await Promise.all(Array.from({length:20},()=>db.transact(d=>{d.dailyActivity.count=(d.dailyActivity.count||0)+1;})));

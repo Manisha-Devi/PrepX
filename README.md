@@ -85,3 +85,16 @@ Set the deployment environment variable `CORS_ORIGINS=https://prepx.vidyaneer.co
 
 ### Independent question and option shuffling
 In `POST /api/question-bank/select`, each file selection can include a boolean `shuffleQuestions`. False retains source order for the selected subset, true reorders within that file only. Difficulty-based selection still samples the requested counts without replacement. If omitted, legacy selection behavior is preserved. Option shuffling is handled separately by the frontend with canonical answer mappings. Practice and mock configuration accept optional shuffle flags; legacy stored attempts are unchanged. Deploy the new backend before the new frontend.
+
+## PrepX storage migration
+
+Use a private persistent mount for production. For the existing temporary layout the target settings are:
+
+```env
+ASPIRANT_DB_DIR=/tmp/prepx-aspirants
+BACKUP_DIR=/tmp/prepx-backups
+```
+
+Before redeploying, preserve a verified independent copy of the existing database, archives and recovery key. A fresh container may lose all of /tmp. Run the script on the original storage with the old settings, before changing paths. Preview with `node scripts/migratePrepX.mjs /tmp`. Check the account and archive counts against the source. Stop all writers while keeping the storage mounted, then run `node scripts/migratePrepX.mjs /tmp --apply-offline`. Use the actual parent directory in place of /tmp if different.
+
+The command copies to new private folders and verifies bytes. It preserves original files and archive names. If it fails, keep the old configuration and inspect any partial destination. Do not switch to empty storage. After verification replace the old DB variable, set BACKUP_DIR, retain the encryption key and verify login, history and backup recovery before reopening writes. For rollback before new writes, restore the original settings. After new writes reconcile the latest database before rolling back.
