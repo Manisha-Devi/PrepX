@@ -332,7 +332,7 @@ function resumeMockClock(p,now){
     const {questionIds,optionOrders,duration,marks,penalty,pattern,review,sections,sectionTiming,retakeOf,examName,shuffleQuestions,shuffleAnswerOptions}=req.body||{};
     if([shuffleQuestions,shuffleAnswerOptions].some(v=>v!==undefined&&typeof v!=="boolean"))return fail(res,400,"Invalid shuffle settings.");
     if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
-    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
+    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original test.");
     if(!Array.isArray(questionIds)||!questionIds.length||questionIds.length>500||new Set(questionIds).size!==questionIds.length||!questionIds.every(validQuestionId)||!Array.isArray(optionOrders)||optionOrders.length!==questionIds.length||!Number.isInteger(duration)||duration<1||duration>300||!Number.isFinite(marks)||marks<=0||marks*questionIds.length<.5-1e-9||marks*questionIds.length>2000+1e-9||!Number.isFinite(penalty)||penalty<0||penalty>10||typeof pattern!=="string"||pattern.length>100||typeof review!=="boolean")return fail(res,400,"Invalid mock configuration.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const questions=await lookupQuestions(questionIds);
@@ -467,7 +467,7 @@ function resumeMockClock(p,now){
     const {attemptId,questionIds,answers,currentIndex,version,optionOrders,reviewFlags,fiftyFiftyFlags,hiddenOptions,quizSettings,retakeOf,mutationId,examName}=req.body||{};
     if(mutationId!==undefined&&!validId(mutationId))return fail(res,400,"Invalid mutation ID.");
     if(examName!==undefined&&(typeof examName!=="string"||examName.length>120||!examName.trim()))return fail(res,400,"Invalid exam name.");
-    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original quiz.");
+    if(retakeOf!==undefined&&!validId(retakeOf))return fail(res,400,"Invalid original test.");
     if(quizSettings!==undefined&&(!quizSettings||typeof quizSettings!=="object"||!Number.isInteger(quizSettings.quizTime)||quizSettings.quizTime<1||quizSettings.quizTime>300||!["practiceMode","retryMode","enableDrawing","shuffleAnswerOptions"].every(k=>typeof quizSettings[k]==="boolean")))return fail(res,400,"Invalid quiz settings.");
     if(quizSettings?.shuffleQuestions!==undefined&&typeof quizSettings.shuffleQuestions!=="boolean")return fail(res,400,"Invalid question shuffle setting.");
     const config=quizSettings?{practiceMode:quizSettings.practiceMode,quizTime:quizSettings.quizTime,retryMode:quizSettings.retryMode,enableDrawing:quizSettings.enableDrawing,shuffleAnswerOptions:quizSettings.shuffleAnswerOptions,...(quizSettings.shuffleQuestions===undefined?{}:{shuffleQuestions:quizSettings.shuffleQuestions})}:null;
@@ -554,10 +554,11 @@ function resumeMockClock(p,now){
   });
   router.post("/weak-topic-practice",async(req,res)=>{
     const {topics,mode,days}=req.body||{};
-    if(!Array.isArray(topics)||topics.length<1||topics.length>20||!topics.every(t=>t&&typeof t.subject==="string"&&typeof t.topic==="string"&&t.subject.length<=300&&t.topic.length<=300)||!["all","practice","mock"].includes(mode)||![0,7,30].includes(days))return fail(res,400,"Invalid topic selection.");
+    if(!Array.isArray(topics)||topics.length<1||topics.length>20||!topics.every(t=>t&&typeof t.subject==="string"&&typeof t.topic==="string"&&t.subject.length<=300&&t.topic.length<=300)||!["all","practice","exam","mock"].includes(mode)||![0,7,30].includes(days))return fail(res,400,"Invalid topic selection.");
     if(!lookupQuestions)return fail(res,503,"Question bank unavailable.");
     const data=await readUser(req.aspirant.id,"quizHistory"),cutoff=days?Date.now()-days*86400000:0;
-    const history=Object.values(data.quizHistory[req.aspirant.id]||{}).filter(r=>r.scoreVerified&&r.completedAt>=cutoff&&(mode==="all"||r.mode===mode)).sort((a,b)=>b.completedAt-a.completedAt);
+    const studyMode=r=>r.mode==="mock"?"mock":r.quizSettings?.practiceMode===false?"exam":"practice";
+    const history=Object.values(data.quizHistory[req.aspirant.id]||{}).filter(r=>r.scoreVerified&&r.completedAt>=cutoff&&(mode==="all"||studyMode(r)===mode)).sort((a,b)=>b.completedAt-a.completedAt);
     const ids=[...new Set(history.flatMap(r=>r.questionIds||[]))].slice(0,3000);
     const questions=await lookupQuestions(ids);
     const wanted=new Set(topics.map(t=>JSON.stringify([t.subject,t.topic])));
@@ -571,7 +572,7 @@ function resumeMockClock(p,now){
     const attemptId=req.params.attemptId;
     if(!validId(attemptId))return fail(res,400,"Invalid attempt.");
     const data=await readUser(req.aspirant.id,"quizHistory"),record=data.quizHistory[req.aspirant.id]?.[attemptId];
-    if(!record)return fail(res,404,"Quiz history not found.");
+    if(!record)return fail(res,404,"Test history not found.");
     if(!lookupQuestions||!record.optionOrders)return fail(res,409,"Original option order unavailable.");
     const {questions,fileImageMap}=await lookupQuestions(record.questionIds,true);
     if(!questions.every((q,i)=>q&&Array.isArray(q.options)&&q.options.length===record.optionOrders[i].length))return fail(res,409,"Original questions unavailable or changed.");
