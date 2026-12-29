@@ -11,3 +11,12 @@
 .sd-brand .prepx-brand-logo{margin-bottom:2px}
 .sd-brand .sd-brand-copy{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
 @media(max-width:360px){.sd-brand .sd-brand-copy small{font-size:9px}}
+
+/* Gradient and dark headers use the transparent, white-ink wordmark.
+   The approved full-color asset remains unchanged on content and sign-in surfaces. */
+:is(.app-header,.vn-aspirant-header,.sd-header) .prepx-brand-logo{
+  width:var(--prepx-logo-width); padding:0; background:transparent; border-radius:0;
+}
+:is(.app-header,.vn-aspirant-header,.sd-header) .prepx-brand-logo img{
+  filter:brightness(0) invert(1);
+}

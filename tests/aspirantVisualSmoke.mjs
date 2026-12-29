@@ -103,6 +103,10 @@ try{
   assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),0,"Guest Quick Practice must have no aspirant bar");
   assert.equal(await page.locator(".vn-bottom-layout").count(),0,"Guest Quick Practice must have no bottom clearance");
   assert.equal(await page.locator(".vn-aspirant-home").count(),0,"Guest must use original home");
+  const guestBrand=await page.locator(".app-header .prepx-brand-logo").evaluate(el=>({background:getComputedStyle(el).backgroundColor,filter:getComputedStyle(el.querySelector("img")).filter}));
+  assert.equal(guestBrand.background,"rgba(0, 0, 0, 0)","Gradient header must show through the wordmark");
+  assert.match(guestBrand.filter,/brightness\(0\).*invert\(1\)/);
+  assert.equal(await page.locator(".server-data-page h1 .prepx-brand-logo img").evaluate(el=>getComputedStyle(el).filter),"none","Content wordmark must keep its approved purple colors");
   await page.screenshot({path:"visual-smoke/"+device+"-"+(dark?"dark":"light")+"-guest.png",fullPage:true});
   // The original guest path must also render each nested folder.
   const guestFolders=page.locator(".vn-folder-button");
@@ -127,6 +131,9 @@ try{
   assert.ok(!(await page.evaluate(()=>document.cookie)).includes(cookieValue));
   assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),1,"Logged-in home must show account navigation");
   assert.equal(await page.locator(".vn-exam-panel").count(),0);
+  const aspirantBrand=await page.locator(".vn-aspirant-header .prepx-brand-logo").evaluate(el=>({background:getComputedStyle(el).backgroundColor,filter:getComputedStyle(el.querySelector("img")).filter}));
+  assert.equal(aspirantBrand.background,"rgba(0, 0, 0, 0)");
+  assert.match(aspirantBrand.filter,/brightness\(0\).*invert\(1\)/);
   const folders=page.locator(".vn-home-folder-button");
   await folders.first().waitFor({state:"visible"});
   const folder=name=>folders.filter({has:page.locator("b",{hasText:new RegExp("^"+name+"$")})});
