@@ -101,3 +101,48 @@ test("offline newer answers survive lost acknowledgement, duplicate completion a
   token=owner;const recovered=await api.retryPracticeSubmission("attempt");assert.deepEqual(recovered.answers,[1]);assert.equal(completions,1);assert.equal(data.size,0);
  }finally{globalThis.fetch=realFetch;delete globalThis.__recoveryData;}
 });
+
+test("legacy shuffle acknowledgement is retained until upgraded backend confirms completed quiz",async()=>{
+ const data=new Map(),owner="cookie:"+"e".repeat(64),storage={getItem:()=>owner};
+ Object.defineProperty(globalThis,"sessionStorage",{value:storage,configurable:true});
+ Object.defineProperty(globalThis,"localStorage",{value:storage,configurable:true});
+ Object.defineProperty(globalThis,"navigator",{value:{onLine:true},configurable:true});
+ globalThis.__recoveryData={setExamData:async(k,v)=>{data.set(k,structuredClone(v));return true;},deleteExamData:async k=>{data.delete(k);return true;},getExamData:async k=>structuredClone(data.get(k))};
+ const raw=await fs.readFile(new URL("../src/services/aspirantStudyApi.js",import.meta.url),"utf8"),source=raw.replace('import dataManager from "../utils/dataManager";','const dataManager=globalThis.__recoveryData;');
+ const api=await import("data:text/javascript;base64,"+Buffer.from(source+"\n// legacy shuffle recovery").toString("base64"));
+ const response=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}}),realFetch=globalThis.fetch;
+ const quizSettings={practiceMode:true,quizTime:10,retryMode:false,enableDrawing:false,shuffleAnswerOptions:false,shuffleQuestions:true};
+ let remote,record,upgraded=false,posts=0,complete=0;
+ try{
+  globalThis.fetch=async(url,opts)=>{
+   if(url.includes("/practice-status/"))return response({record,progress:remote});
+   const body=JSON.parse(opts.body);
+   if(url.endsWith("/practice-progress")){
+    posts++;
+    if(body.version!==(remote?.version??0))return response({error:"Conflict"},409);
+    const {shuffleQuestions,...legacy}=body.quizSettings;
+    remote={...body,mode:"practice",quizSettings:upgraded?body.quizSettings:legacy,version:body.version+1,lastMutationId:body.mutationId};
+    return response({progress:remote});
+   }
+   if(url.endsWith("/complete-practice")){
+    assert.equal(body.version,remote.version);assert.equal(remote.quizSettings.shuffleQuestions,true);
+    complete++;record={...remote,completedAt:Date.now()};remote=null;return response({record});
+   }
+   throw Error("Unexpected request");
+  };
+  const sync=api.createProgressSync("legacy-attempt",["q1"],0,[[1,0]],quizSettings);
+  await assert.rejects(sync.save([0],0,[false],[false],[null]),/Backend update required/);
+  assert.equal(posts,1);assert.equal(data.size,1);
+  const snapshot={attemptId:"legacy-attempt",questionIds:["q1"],answers:[1],optionOrders:[[1,0]],currentIndex:0,reviewFlags:[true],fiftyFiftyFlags:[false],hiddenOptions:[null],quizSettings,version:0};
+  await api.queuePracticeSubmission(snapshot.attemptId,snapshot);assert.equal(data.size,2);
+  // A different device mutation must never be accepted as the lost local acknowledgement.
+  const ownMutation=remote.lastMutationId;remote.lastMutationId="different-mutation";upgraded=true;
+  await assert.rejects(api.retryPracticeSubmission(snapshot.attemptId),/conflict/i);
+  assert.equal(data.size,2);assert.equal(complete,0);
+  remote.lastMutationId=ownMutation;
+  const final=await api.retryPracticeSubmission(snapshot.attemptId);
+  assert.deepEqual(final.answers,[1]);assert.deepEqual(final.optionOrders,[[1,0]]);
+  assert.equal(final.quizSettings.shuffleQuestions,true);assert.equal(complete,1);assert.equal(data.size,0);
+  assert.equal(await api.retryPracticeSubmission(snapshot.attemptId),null);assert.equal(complete,1);
+ }finally{globalThis.fetch=realFetch;delete globalThis.__recoveryData;}
+});

@@ -87,7 +87,7 @@ let recoveryLoad=null;
 export function recoverPending(owner=aspirantToken()){
  if(recoveryLoad?.owner===owner)return recoveryLoad.promise;
  const promise=(async()=>{
-  let pending=0,recoveryError="",synchronized=0;
+  let pendingSubmissions=0,pendingProgress=0,recoveryError="",synchronized=0;
   if(owner&&globalThis.navigator?.onLine!==false){
    try{
     const fingerprint=await sessionFingerprint(owner);
@@ -119,12 +119,12 @@ export function recoverPending(owner=aspirantToken()){
      for(const id of ids){
       if(aspirantToken()!==owner)throw new Error("Aspirant session changed");
       try{if(submit)await retryPracticeSubmission(id,owner);else await flushPendingPractice(id,owner);synchronized++;}
-      catch(e){pending++;recoveryError=e.message;}
+      catch(e){if(submit)pendingSubmissions++;else pendingProgress++;recoveryError=e.message;}
      }
     }
    }catch(e){recoveryError=e.message;}
   }
-  return {pendingSubmissions:pending,submissionRecoveryError:recoveryError,synchronized};
+  return {pendingSubmissions,pendingProgress,submissionRecoveryError:recoveryError,synchronized};
  })();
  recoveryLoad={owner,promise};
  promise.finally(()=>{if(recoveryLoad?.promise===promise)recoveryLoad=null;}).catch(()=>{});
@@ -182,6 +182,16 @@ const equal=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
 export function samePracticeSnapshot(remote,local){
  return !!remote&&remote.mode!=="mock"&&snapshotFields.every(k=>equal(remote[k],local[k]))&&(!local.quizSettings||equal(remote.quizSettings,local.quizSettings));
 }
+// The older deployed backend persisted all progress but omitted the new question-shuffle flag.
+// Only recognize that one missing field; never accept changed answers, order, flags or configuration.
+function sameLegacyShuffleSnapshot(remote,local){
+ if(!remote?.quizSettings||!local?.quizSettings||Object.hasOwn(remote.quizSettings,"shuffleQuestions")||typeof local.quizSettings.shuffleQuestions!=="boolean")return false;
+ const {shuffleQuestions,...quizSettings}=local.quizSettings;
+ return samePracticeSnapshot(remote,{...local,quizSettings});
+}
+function sameLegacyShuffleAcknowledgement(remote,operation){
+ return !!operation.mutationId&&remote?.version===operation.version+1&&remote.lastMutationId===operation.mutationId&&sameLegacyShuffleSnapshot(remote,operation);
+}
 function sameCompleted(record,snapshot){
  return record?.mode==="practice"&&["attemptId","questionIds","answers","optionOrders"].every(k=>equal(record[k],snapshot[k]))&&(!snapshot.quizSettings||equal(record.quizSettings,snapshot.quizSettings));
 }
@@ -219,12 +229,16 @@ async function sendProgress(operation,owner){
  if(offline())throw new Error("Offline — local progress retained");
  try{
   const result=await studyRequest("practice-progress",payloadOf(operation),owner);
+  if(sameLegacyShuffleAcknowledgement(result?.progress,operation))throw new Error("Backend update required — local progress retained");
   if(result?.progress?.version!==operation.version+1||!samePracticeSnapshot(result.progress,operation))throw conflict("Invalid progress acknowledgement — local progress retained");
   return result.progress;
  }catch(error){
   if(error.status!==409)throw error;
   const {progress}=await statusOf(operation.attemptId,owner);
   if(progress?.version===operation.version+1&&samePracticeSnapshot(progress,operation)&&(!progress.lastMutationId||progress.lastMutationId===operation.mutationId))return progress;
+  // An upgraded server rejects the old mutation hash. Rebase only our own exact committed operation.
+  // flushJournal then resends the desired snapshot at the acknowledged version with a new mutation ID.
+  if(sameLegacyShuffleAcknowledgement(progress,operation))return progress;
   throw conflict();
  }
 }
@@ -304,8 +318,9 @@ export async function retryPracticeSubmission(attemptId,owner=aspirantToken()){
    await stageSnapshot(attemptId,snapshot,journal.version,fingerprint);
    progress=await flushJournal(attemptId,owner,fingerprint);
   }else if(!samePracticeSnapshot(progress,snapshot)){
-   if((progress?.version??0)!==snapshot.version)throw conflict("Submission conflict — local result retained");
-   await stageSnapshot(attemptId,snapshot,snapshot.version,fingerprint);
+   const legacy=sameLegacyShuffleSnapshot(progress,snapshot);
+   if(!legacy&&(progress?.version??0)!==snapshot.version)throw conflict("Submission conflict — local result retained");
+   await stageSnapshot(attemptId,snapshot,legacy?progress.version:snapshot.version,fingerprint);
    progress=await flushJournal(attemptId,owner,fingerprint);
   }
   const result=await studyRequest("complete-practice",{attemptId,version:progress.version},owner);
