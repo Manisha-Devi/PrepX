@@ -44,7 +44,10 @@ export async function buildBackup({ dataDirectory, assetDirectory, resourceDirec
       zip.file(dest, stream, { date: stat.mtime });
     }
   }
-  await walk(dataDirectory, "data", { optional: true, skip: ["json", "resources"] });
+  // With a shared parent, only the two explicit question roots belong in the ZIP.
+  if (path.resolve(assetDirectory)!==path.resolve(dataDirectory,"json")) {
+    await walk(dataDirectory, "data", { optional:true, skip:["json","resources","aspirants","backups",".prepx-seed.json"] });
+  }
   await walk(assetDirectory, "data/json");
   await walk(resourceDirectory, "data/resources", { optional: true });
   return zip;

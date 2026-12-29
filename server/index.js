@@ -1,3 +1,4 @@
+import {initializeVolume,privateExclusions} from "./storageLayout.js";
 import {normalizeAspirantEnv} from "./aspirantCompatibility.js";
 import fs from "node:fs/promises";
 import {createMonitoring} from "./monitoring.js";
@@ -22,6 +23,7 @@ const projectRoot = path.resolve(
 const dataDirectory = path.join(projectRoot, "server", "data");
 const bundledJsonDirectory = env.QUESTION_BANK_DIR || path.join(dataDirectory, "json");
 const resourceDirectory = env.QUESTION_RESOURCE_DIR || path.join(dataDirectory, "resources");
+const recordStartup=await initializeVolume(env,dataDirectory,path.join(projectRoot,"prepx-seed"));
 const strict=env.VN_REQUIRE_PRODUCTION==="true";
 if(strict)await assertProductionStorage(env,dataDirectory);
 await fs.mkdir(bundledJsonDirectory, { recursive: true });
@@ -34,33 +36,39 @@ const questionBank = createQuestionBankService({
   resourceDirectory,
 });
 
+if(recordStartup && !bankValidated)throw Error("Invalid volume bank");
 const monitor=createMonitoring({env});
 let aspirantRouter,aspirantDb,privateDir;
 // Opt-in only: use a private persistent directory outside the question-bank backup tree.
 if (env.ASPIRANT_DB_DIR) {
-  privateDir = await privateAspirantDirectory(env.ASPIRANT_DB_DIR,[dataDirectory,bundledJsonDirectory,resourceDirectory]);
+  privateDir = await privateAspirantDirectory(env.ASPIRANT_DB_DIR,privateExclusions(dataDirectory,env.ASPIRANT_DB_DIR,"aspirants",bundledJsonDirectory,resourceDirectory));
   aspirantDb = await openAspirantDatabase(privateDir,{backupDirectory:env.BACKUP_DIR||path.join(privateDir,"backups")});
   aspirantRouter = createAspirantAuthRouter(aspirantDb, { sendMail: createAspirantMailer(env), lookupQuestions: questionBank.lookupQuestions });
 }
 // Automatic encrypted backups are opt-in through the key; never fall back to plaintext.
+if(recordStartup)await recordStartup();
 const key=env.BACKUP_ENCRYPTION_KEY;
+if(recordStartup)backupKey(key);
 if(key){
  try{
   backupKey(key);
   const keep=retentionCount(env.BACKUP_KEEP||14);
   if(!privateDir&&!env.BACKUP_DIR)throw Error("BACKUP_DIR required without aspirant storage");
   const folder=env.BACKUP_DIR
-   ? await privateAspirantDirectory(env.BACKUP_DIR,[dataDirectory,bundledJsonDirectory,resourceDirectory,...(privateDir?[privateDir]:[])])
+   ? await privateAspirantDirectory(env.BACKUP_DIR,[...privateExclusions(dataDirectory,env.BACKUP_DIR,"backups",bundledJsonDirectory,resourceDirectory),...(privateDir?[privateDir]:[])])
    : path.join(privateDir,"backups");
   if(!path.isAbsolute(env.BACKUP_DIR||folder))throw Error("Absolute BACKUP_DIR required");
   await privateFolder(folder);
+  const split=folder===path.join(dataDirectory,"backups");
+  const aspirantFolder=split?path.join(folder,"aspirants"):folder;
+  const questionFolder=split?path.join(folder,"question-bank"):folder;
   if(aspirantDb){
-   if(env.ASPIRANT_AUTO_BACKUP!=="false"){monitor.configureBackup("aspirants","pending");scheduleBackups(monitor.backupTask("aspirants",()=>aspirantDb.backup({folder})),{onError:()=>{}});}
+   if(env.ASPIRANT_AUTO_BACKUP!=="false"){monitor.configureBackup("aspirants","pending");scheduleBackups(monitor.backupTask("aspirants",()=>aspirantDb.backup({folder:aspirantFolder})),{onError:()=>{}});}
    else monitor.configureBackup("aspirants","disabled");
   }
-  if(env.QUESTION_AUTO_BACKUP!=="false"){monitor.configureBackup("question-bank","pending");scheduleBackups(monitor.backupTask("question-bank",()=>backupQuestionBank({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot,folder,key,keep})),{onError:()=>{}});}
+  if(env.QUESTION_AUTO_BACKUP!=="false"){monitor.configureBackup("question-bank","pending");scheduleBackups(monitor.backupTask("question-bank",()=>backupQuestionBank({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot,folder:questionFolder,key,keep})),{onError:()=>{}});}
   else monitor.configureBackup("question-bank","disabled");
- }catch{if(aspirantDb)monitor.configureBackup("aspirants","configuration-error");monitor.configureBackup("question-bank","configuration-error");monitor.log("backup_configuration_error");}
+ }catch(error){if(recordStartup)throw error;if(aspirantDb)monitor.configureBackup("aspirants","configuration-error");monitor.configureBackup("question-bank","configuration-error");monitor.log("backup_configuration_error");}
 }else if(aspirantDb||env.BACKUP_DIR)monitor.log("backup_not_configured");
 
 

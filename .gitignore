@@ -32,3 +32,8 @@ students.json
 students-*.json
 
 coverage.lcov
+
+/prepx-seed/
+/server/data/aspirants/
+/server/data/backups/
+/server/data/.prepx-seed.json

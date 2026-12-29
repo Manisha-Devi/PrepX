@@ -1,3 +1,4 @@
+import {privateExclusions} from "./storageLayout.js";
 import {normalizeAspirantEnv,resolveAspirantFiles} from "./aspirantCompatibility.js";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -37,8 +38,8 @@ export async function assertProductionStorage(env,codeDataDir){
  env=normalizeAspirantEnv(env);
  const bank=await fs.realpath(env.QUESTION_BANK_DIR),resources=await fs.realpath(env.QUESTION_RESOURCE_DIR);
  for(const dir of [bank,resources])if(!(await safeEntry(dir,true)))throw Error("Persistent question storage missing");
- const aspirant=await privateAspirantDirectory(env.ASPIRANT_DB_DIR,[codeDataDir,bank,resources]);
- await privateAspirantDirectory(env.BACKUP_DIR,[codeDataDir,bank,resources,aspirant]);
+ const aspirant=await privateAspirantDirectory(env.ASPIRANT_DB_DIR,privateExclusions(codeDataDir,env.ASPIRANT_DB_DIR,"aspirants",bank,resources));
+ await privateAspirantDirectory(env.BACKUP_DIR,[...privateExclusions(codeDataDir,env.BACKUP_DIR,"backups",bank,resources),aspirant]);
  // Strict production never silently initializes a missing aspirant database.
  const database=await resolveAspirantFiles(aspirant);
  if(!database.existing)throw Error("Existing aspirant database required; provision or restore explicitly offline");
