@@ -281,13 +281,14 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     return bank;
   };
 
-  const persistFiles = (files) => {
+  const persistFiles = (files,guard) => {
     const write = writeQueue.then(async () => {
       for (const file of files) {
         const target = path.join(assetDirectory, file.filename + ".json");
         let previous;
         try { previous = await readFile(file.filename); }
         catch (error) { if (error.code !== "ENOENT") throw error; }
+        if(guard)await guard(previous);
         const id = previous?.metadata?.id || await allocateId();
         const input = file.metadata || {};
         const old = previous?.metadata || {};
@@ -374,7 +375,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     };
   };
 
-  const importUploadedFiles = async (files) => {
+  const importUploadedFiles = async (files,guard) => {
     if (!Array.isArray(files) || files.length === 0) {
       throw badRequest("Choose at least one JSON file to import.");
     }
@@ -418,7 +419,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
       }
     }
 
-    if (imported.length > 0) await persistFiles(imported);
+    if (imported.length > 0) await persistFiles(imported,guard);
 
     return {
       imported: imported.length,
@@ -561,6 +562,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
   });
 
   return {
+    adminRead:name=>withSnapshot(async()=>{const {metadata,questions,updatedAt}=await readFile(normalizeFilename(name));return {metadata,questions,updatedAt};}),
     lookupQuestions,
     withSnapshot,
     importBundledFiles,

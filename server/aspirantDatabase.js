@@ -103,6 +103,7 @@ export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENC
    try{await assertUnchanged();validateAspirantData(db.data);const stat=await safeEntry(filename);return {state:"healthy",checkedAt,databaseBytes:stat.size,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
    catch{return {state:"unhealthy",checkedAt,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
   }),
+  catalog:()=>serial(()=>structuredClone(db.data.catalog||{})),
   read:()=>serial(()=>structuredClone(db.data)),
   findUserByEmail:email=>serial(()=>{indexes();return structuredClone(emailIndex.get(email));}),
   readSession:key=>serial(()=>{

@@ -47,6 +47,8 @@ export function createAspirantAuthRouter(db, { sendMail, lookupQuestions } = {})
     const token=newSessionToken();
     const expiresAt=Date.now()+(remember?30:1)*86400000;
     for(const [id,s] of Object.entries(data.sessions)) if(s.expiresAt<=Date.now()) delete data.sessions[id];
+    const user=data.users[userId];
+    user.logins=[Date.now(),...(user.logins||[])].slice(0,30);
     data.sessions[digestSessionToken(token)]={userId,expiresAt,deviceId:randomUUID(),createdAt:Date.now(),...(cookieOnly?{cookieOnly:true}:{})};
     return {token,expiresAt};
   };
@@ -54,6 +56,7 @@ export function createAspirantAuthRouter(db, { sendMail, lookupQuestions } = {})
     const {name,password,remember}=req.body||{};
     const email=emailOf(req.body?.email);
     if(typeof name!=="string"||!name.trim()||name.length>100||email.length>254||!/^\S+@\S+\.\S+$/.test(email)||typeof password!=="string"||password.length<12||password.length>256) return fail(res,400,"Invalid registration details.");
+    if(email===process.env.PREPX_ADMIN_EMAIL)return fail(res,409,"Email unavailable.");
     const passwordHash=await hashPassword(password);
     const result=await db.transact(data=>{
       if(Object.values(data.users).some(u=>u.email===email)) return null;
@@ -71,7 +74,7 @@ export function createAspirantAuthRouter(db, { sendMail, lookupQuestions } = {})
     if(!user||!await verifyPassword(password,user.passwordHash)) return fail(res,401,"Invalid email or password.");
     const result=await db.transact(data=>{
       const current=data.users[user.id];
-      if(!current||current.passwordHash!==user.passwordHash) return null;
+      if(!current||current.blocked||current.passwordHash!==user.passwordHash) return null;
       return {user:publicUser(current),...session(data,user.id,req.body?.remember===true,cookieClient(req))};
     });
     if(!result) return fail(res,401,"Invalid email or password.");
@@ -149,7 +152,7 @@ export function createAspirantAuthRouter(db, { sendMail, lookupQuestions } = {})
     if(!token|| (viaCookie && req.get("Authorization"))) return fail(res,401,"Login required.");
     const key=digestSessionToken(token);
     let {session:s,user}=await readSession(key);
-    if(!s||s.expiresAt<=Date.now()||!user||(!viaCookie&&s.cookieOnly)) return fail(res,401,"Session expired.");
+    if(!s||s.expiresAt<=Date.now()||!user||user.blocked||(!viaCookie&&s.cookieOnly)) return fail(res,401,"Session expired.");
     if(viaCookie&&(!s.cookieOnly||req.get("X-VN-Session")!==(s.sessionId||key)))return fail(res,401,"Session changed.");
     if(viaCookie&&s.migrationFrom){
       const confirmed=await db.transact(d=>{

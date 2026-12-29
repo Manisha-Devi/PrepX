@@ -1,9 +1,10 @@
+import {adminRouter,publicCatalog} from "./panel.js";
 import express from "express";
 import {createMonitoring,monitoringAdmin} from "./monitoring.js";
 import {sendPublicJson} from "./apiPerformance.js";
 import {rateLimit,requireImportAdmin,validateJsonBody,requireFiles,validateSelection} from "./apiSecurity.js";
 
-export function createApiApp({questionBank,aspirantRouter,backupHandler,env=process.env,maxSelection=10000,ready=()=>({ok:false,release:null}),monitor=createMonitoring({env})}) {
+export function createApiApp({aspirantDb,privateDir,questionBank,aspirantRouter,backupHandler,env=process.env,maxSelection=10000,ready=()=>({ok:false,release:null}),monitor=createMonitoring({env})}) {
   const app = express();
   app.use((req,res,next)=>req.path.startsWith("/api/")?monitor.middleware(req,res,next):next());
   const hops = env.TRUST_PROXY_HOPS;
@@ -39,6 +40,7 @@ export function createApiApp({questionBank,aspirantRouter,backupHandler,env=proc
     next();
   });
   app.use("/api",generalLimit);
+  if(aspirantDb)app.use("/api/panel",adminRouter({db:aspirantDb,privateDir,bank:questionBank,env}));
   app.get("/api/admin/monitor",rateLimit({max:20}),monitoringAdmin(env),(_req,res)=>res.json(monitor.snapshot()));
   
   if (aspirantRouter) app.use("/api/auth",normalJson,(req,res,next)=>req.method==="POST"?validateJsonBody(req,res,next):next(),aspirantRouter);
@@ -52,7 +54,7 @@ export function createApiApp({questionBank,aspirantRouter,backupHandler,env=proc
   app.get("/api/backup/download", backupLimit, backupHandler);
   
   app.get("/api/question-bank", publicLimit, async (_request, response) => {
-    await sendPublicJson(_request,response,{schemaVersion:2,files:await questionBank.listFiles()},{revalidate:true});
+    await sendPublicJson(_request,response,{schemaVersion:2,...publicCatalog(await questionBank.listFiles(),await aspirantDb?.catalog())},{revalidate:true});
   });
   
   app.post("/api/question-bank/import-bundled", adminLimit, admin, async (_request, response) => {
@@ -74,6 +76,11 @@ export function createApiApp({questionBank,aspirantRouter,backupHandler,env=proc
   });
   
   app.post("/api/question-bank/select", publicLimit, normalJson, validateJsonBody, requireFiles, validateSelection(maxSelection), async (request, response) => {
+    const catalog=await aspirantDb?.catalog();
+    if(catalog?.hidden?.length||catalog?.disabled?.length){
+      const allowed=new Set(publicCatalog(await questionBank.listFiles(),catalog).files.map(f=>f.filename));
+      if(request.body.files.some(f=>!allowed.has(String(f.filename).replace(/\.json$/i,"").trim())))return response.status(403).json({error:"Topic unavailable."});
+    }
     const result = await questionBank.selectQuestions(request.body?.files);
     await sendPublicJson(request,response,result);
   });

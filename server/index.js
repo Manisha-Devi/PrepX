@@ -72,7 +72,7 @@ if(key){
 }else if(aspirantDb||env.BACKUP_DIR)monitor.log("backup_not_configured");
 
 
-const app = createApiApp({questionBank,aspirantRouter,monitor,ready:()=>readiness({monitor,bankValidated,strict,release:env.VN_RELEASE_SHA}),backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
+const app = createApiApp({aspirantDb,privateDir,questionBank,aspirantRouter,monitor,ready:()=>readiness({monitor,bankValidated,strict,release:env.VN_RELEASE_SHA}),backupHandler:createBackupHandler({dataDirectory,assetDirectory:bundledJsonDirectory,resourceDirectory,withSnapshot:questionBank.withSnapshot})});
 
 const port = Number(env.PORT) || 5000;
 
