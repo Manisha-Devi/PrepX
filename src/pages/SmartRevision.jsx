@@ -20,7 +20,7 @@ export default function SmartRevision(){
  const all=eligible.length>0&&eligible.every(r=>selected.includes(r.questionId));
  async function start(){
   if(!chosen.length||chosen.length>500){setError("Select 1–500 available due questions.");return;}
-  if(!window.confirm("Start revision? Current local quiz will be replaced."))return;
+  if(!window.confirm("Start revision? Current local test will be replaced."))return;
   setBusy(true);setError("");
   try{
    const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
@@ -28,7 +28,7 @@ export default function SmartRevision(){
    if(!fingerprint||aspirantToken()!==owner)throw new Error("Aspirant session changed");
    const questions=recovered.questions;
    for(const [k,v] of [["practiceMode",true],["retryMode",false],["enableDrawing",false],["quizTime",questions.length]])if(!await dataManager.setUserSetting(k,v))throw new Error("Could not save settings");
-   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save revision quiz");
+   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save revision session");
    navigate("/exam");
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }

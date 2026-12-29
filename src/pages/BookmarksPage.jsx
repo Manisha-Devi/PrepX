@@ -38,7 +38,7 @@ export default function BookmarksPage(){
   if(starting)return;
   const questionIds=items.filter(r=>selected.includes(r.questionId)&&r.question).map(r=>r.questionId);
   if(!questionIds.length||questionIds.length>500){setError("Select 1–500 available questions.");return;}
-  if(!window.confirm("Start a new practice quiz? Current local quiz will be replaced."))return;
+  if(!window.confirm("Start a new practice session? Current local test will be replaced."))return;
   setStarting(true);
   try{
    const fingerprint=await sessionFingerprint(token);
@@ -49,7 +49,7 @@ export default function BookmarksPage(){
    for(const [key,value] of [["practiceMode",true],["retryMode",false],["enableDrawing",false],["quizTime",questions.length]]){
     if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save practice settings");
    }
-   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice quiz");
+   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(recovered.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},review:{},current:0,fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice session");
    navigate("/exam");
   }catch(e){window.alert(e.message);}finally{setStarting(false);}
  };

@@ -198,7 +198,7 @@ function ServerDataPage() {
       }));
 
     if (selectedFiles.length === 0) {
-      setError("Select at least one server file for the quiz.");
+      setError("Select at least one server file for the test.");
       return;
     }
 
@@ -208,7 +208,7 @@ function ServerDataPage() {
       if (!saved) throw new Error("Could not save the small setup metadata.");
       navigate("/sections");
     } catch (setupError) {
-      setError(setupError.message || "Could not open quiz setup.");
+      setError(setupError.message || "Could not open setup.");
     }
   };
 
@@ -281,7 +281,7 @@ function ServerDataPage() {
             <DashboardIcon name="arrowRight" className="vn-continue-arrow" />
           </button>
         </div>
-        <p className="server-selection-note">Only the selected quiz and required images are saved in this browser.</p>
+        <p className="server-selection-note">Only the selected test and required images are saved in this browser.</p>
       </section>
     </main>
   );

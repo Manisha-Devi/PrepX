@@ -32,7 +32,7 @@ const LocalQuizLibrary = ({ onQuizSelect }) => {
   return (
     <div className="local-quiz-library">
       <div className="library-header">
-        <h2>📚 Saved Quizzes ({localQuizzes.length})</h2>
+        <h2>📚 Saved Tests ({localQuizzes.length})</h2>
         <div className="status-indicator">
           <span className={`status ${isOnline ? 'online' : 'offline'}`}>
             {isOnline ? '🟢 Online' : '🔴 Offline'}
@@ -43,7 +43,7 @@ const LocalQuizLibrary = ({ onQuizSelect }) => {
       <div className="search-bar">
         <input
           type="text"
-          placeholder="🔍 Search quizzes..."
+          placeholder="🔍 Search tests..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="search-input"
@@ -53,8 +53,8 @@ const LocalQuizLibrary = ({ onQuizSelect }) => {
       <div className="quiz-grid">
         {filteredQuizzes.length === 0 ? (
           <div className="empty-state">
-            <p>📝 No saved quizzes found</p>
-            <small>Upload some quiz files to see them here</small>
+            <p>📝 No saved tests found</p>
+            <small>Upload some question files to see them here</small>
           </div>
         ) : (
           filteredQuizzes.map((quiz) => (
@@ -77,7 +77,7 @@ const LocalQuizLibrary = ({ onQuizSelect }) => {
               
               <div className="quiz-card-footer">
                 <button className="load-quiz-btn">
-                  Load Quiz 🚀
+                  Load Test 🚀
                 </button>
               </div>
             </div>

@@ -12,8 +12,8 @@ export default function SubmissionRecovery(){
    running=true;
    try{
     const result=await recoverPending(owner);
-    if(active&&aspirantToken()===owner)setMessage(result.submissionRecoveryError?"Quiz recovery pending — local data retained. "+result.submissionRecoveryError:result.synchronized?"Pending quiz data synchronized.":"");
-   }catch{if(active)setMessage("Pending quiz recovery unavailable.");}
+    if(active&&aspirantToken()===owner)setMessage(result.submissionRecoveryError?"Test recovery pending — local data retained. "+result.submissionRecoveryError:result.synchronized?"Pending test data synchronized.":"");
+   }catch{if(active)setMessage("Pending test recovery unavailable.");}
    finally{running=false;}
   };
   recover();window.addEventListener("online",recover);

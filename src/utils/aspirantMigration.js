@@ -6,7 +6,7 @@ export function renamedExamMeta(meta){
  const result={...meta};
  for(const [oldKey,newKey] of Object.entries(legacyFields)){
   if(!Object.hasOwn(result,oldKey))continue;
-  if(Object.hasOwn(result,newKey)&&result[newKey]!==result[oldKey])throw Error("Conflicting saved quiz identity");
+  if(Object.hasOwn(result,newKey)&&result[newKey]!==result[oldKey])throw Error("Conflicting saved test identity");
   result[newKey]=result[oldKey];delete result[oldKey];
  }
  return result;

@@ -121,7 +121,7 @@ function ExamPage() {
     const loadExamData = async () => {
       const quizData = await dataManager.getExamData('finalQuiz');
       if (!quizData || quizData.length === 0) {
-        alert('❌ No quiz data found! Redirecting to upload page.');
+        alert('❌ No test data found! Redirecting to upload page.');
         navigate('/');
         return;
       }
@@ -146,7 +146,7 @@ function ExamPage() {
         dataManager.getExamData('examMeta')
       ]);
 
-      if(savedMeta?.aspirantAttemptId&&savedMeta.aspirantSession!==await sessionFingerprint()){alert('Sign in with the original session to recover this quiz.');navigate('/login',{replace:true});return;}
+      if(savedMeta?.aspirantAttemptId&&savedMeta.aspirantSession!==await sessionFingerprint()){alert('Sign in with the original session to recover this test.');navigate('/login',{replace:true});return;}
       if(savedMeta?.aspirantAttemptId&&savedMeta.localCompletedAt){navigate("/result",{replace:true});return;}
       // Use saved state or create new
 
@@ -461,7 +461,7 @@ function ExamPage() {
   useEffect(() => {
     const saveExamState = async () => {
       try {
-        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.aspirantAttemptId }))setSyncStatus('Local storage failed — do not close this quiz');
+        if(!await dataManager.setExamData('examState', { answers, review, current, fiftyFiftyUsed, localDirty:!!examMeta.aspirantAttemptId }))setSyncStatus('Local storage failed — do not close this test');
       } catch (error) {
         console.error('Error saving exam state:', error);
       }
@@ -540,7 +540,7 @@ function ExamPage() {
     const handlePopState = (event) => {
       event.preventDefault();
 
-      // Save and pause a mock before leaving; ordinary quizzes keep their existing back action.
+      // Save and pause a mock before leaving; ordinary tests keep their existing back action.
       if(pauseExitRef.current){pauseExitRef.current();return;}
       navigate('/', { replace: true });
     };
@@ -730,7 +730,7 @@ function ExamPage() {
       console.error('Error saving exam results:', error);
       submitting.current=false;
       setSyncStatus("Local submission failed — retry before closing");
-      window.alert(error.message||"Local save failed. Retry before closing the quiz.");
+      window.alert(error.message||"Local save failed. Retry before closing the test.");
     }
   }, [answers, review, navigate, questions, current, practiceMode, examMeta,fiftyFiftyUsed]);
 
@@ -875,7 +875,7 @@ function ExamPage() {
       console.error('Error saving exam results:', error);
       submitting.current=false;
       setSyncStatus("Local submission failed — retry before closing");
-      window.alert(error.message||"Local save failed. Retry before closing the quiz.");
+      window.alert(error.message||"Local save failed. Retry before closing the test.");
     }
   }, [answers, review, navigate, questions, current, practiceMode, examMeta,fiftyFiftyUsed]);
 
@@ -967,6 +967,7 @@ function ExamPage() {
     loadStoredData();
   }, []);
 
+  const modeLabel = examMeta.mock ? "Mock" : practiceMode ? "Practice" : "Exam";
   if (!questions.length || !sections.length) return <div className="exam-ui"><LoadingState label="Loading exam…"/></div>;
 
   return (
@@ -979,7 +980,7 @@ function ExamPage() {
                 <span className="title-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7C9 4 5 4 2 5v15c4-1 7-1 10 2 3-3 6-3 10-2V5c-3-1-7-1-10 2Zm0 0v15"/></svg>
                 </span>
-                <span className="title-text">{practiceMode ? 'Practice' : 'Exam'}</span>
+                <span className="title-text">{modeLabel}</span>
               </div>
               <div className="header-controls">
                 <div className={`timer-box ${getTimerColorClass()}`} title={practiceMode ? 'Unlimited practice time' : 'Time remaining'}>
@@ -1092,7 +1093,7 @@ function ExamPage() {
               <div className="footer-right">
                 <button type="button" onClick={() => handleSubmit(false)} disabled={switching} className="submit">
                   <span className="exam-submit-symbol"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></span>
-                  <span className="exam-submit-label">Submit Exam</span>
+                  <span className="exam-submit-label">Submit {modeLabel}</span>
                   <svg className="exam-submit-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
                 </button>
               </div>
@@ -1108,7 +1109,7 @@ function ExamPage() {
               <div className="submit-modal-header">
                 <span className="exam-modal-icon">{timeLeft <= 0 ? (<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>) : (<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 14 3 3 5-6"/></svg>)}</span>
                 <h3 id="exam-submit-title" className="submit-modal-title">
-                  {timeLeft <= 0 ? "Time's Up!" : "Submit Exam?"}
+                  {timeLeft <= 0 ? "Time's Up!" : `Submit ${modeLabel}?`}
                 </h3>
               </div>
               <div className="submit-modal-body">

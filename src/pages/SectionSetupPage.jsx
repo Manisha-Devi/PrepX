@@ -99,9 +99,9 @@ function SectionSetupPage() {
         setEnableDrawing(false); // Always start unchecked
         setRetryMode(false); // Always start unchecked
 
-        // Load quiz data with retry mechanism
+        // Load test data with retry mechanism
         let data = await dataManager.getExamData('quizData');
-        console.log('Loaded quiz data:', data);
+        console.log('Loaded test data:', data);
 
         // If no data found, try with a small delay (for async operations)
         if (!data || !Array.isArray(data) || data.length === 0) {
@@ -112,7 +112,7 @@ function SectionSetupPage() {
         }
 
         if (!data || !Array.isArray(data) || data.length === 0) {
-          console.error('No valid quiz data found');
+          console.error('No valid test data found');
           alert("⚠️ No data found. Please upload files first.");
           navigate('/');
           return;
@@ -120,7 +120,7 @@ function SectionSetupPage() {
 
         const serverSourceFlags = data.map((file) => file.serverSource === true);
         if (serverSourceFlags.some(Boolean) && !serverSourceFlags.every(Boolean)) {
-          throw new Error('Local and server question files cannot be mixed in one quiz.');
+          throw new Error('Local and server question files cannot be mixed in one test.');
         }
         const serverSource = serverSourceFlags.every(Boolean);
 
@@ -137,7 +137,7 @@ function SectionSetupPage() {
 
         setIsServerQuiz(serverSource);
         setQuizData(data);
-        console.log('Quiz setup files loaded:', data.length);
+        console.log('Test setup files loaded:', data.length);
 
         if (serverSource) {
           // Server setup stores only small summaries here, never the full bank.
@@ -204,12 +204,12 @@ function SectionSetupPage() {
     updated[fileIndex][level] = Math.min(parseInt(value) || 0, max);
     setQuestionCounts(updated);
 
-    // Auto-calculate quiz time based on total selected questions (1 minute per question)
+    // Auto-calculate test time based on total selected questions (1 minute per question)
     const totalSelected = Object.values(updated).reduce((total, counts) => 
       total + Object.values(counts).reduce((sum, count) => sum + count, 0), 0
     );
 
-    // Only set quiz time if questions are selected, otherwise keep it as is
+    // Only set test time if questions are selected, otherwise keep it as is
     if (totalSelected > 0) {
       setQuizTime(totalSelected);
     } else if (totalSelected === 0) {
@@ -255,7 +255,7 @@ function SectionSetupPage() {
     updated[fileIndex] = noShuffle;
     setSectionShuffleSettings(updated);
 
-    // Recalculate quiz time based on mixed modes
+    // Recalculate test time based on mixed modes
     const totalSelected = quizData.reduce((total, file, index) => {
       if (updated[index]) {
         // No shuffle mode - use range
@@ -315,7 +315,7 @@ function SectionSetupPage() {
         selectedQuestions = shuffleQuestionsWithinSections(result.questions || [],shuffleQuestions);
         const imagesSaved = await dataManager.setFileImageMap(result.fileImageMap || {});
         if (!imagesSaved) {
-          throw new Error('Could not save the selected quiz images in this browser.');
+          throw new Error('Could not save the selected question images in this browser.');
         }
       } else {
         quizData.forEach((file, fileIndex) => {
@@ -334,11 +334,11 @@ function SectionSetupPage() {
       const ids=selectedQuestions.map(q=>q.questionId);
       if(aspirantSetup&&aspirantToken()!==setupOwner)throw new Error('Aspirant session changed.');
       if(aspirantSetup&&isServerQuiz){
-        if(ids.length>500)throw new Error('Account quizzes support up to 500 questions. Reduce your selection.');
+        if(ids.length>500)throw new Error('Account tests support up to 500 questions. Reduce your selection.');
         if(!ids.every(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,192}$/.test(id)&&id!=="prototype"&&!Object.hasOwn(Object.prototype,id)))throw new Error('The server returned invalid question IDs. Refresh the question bank or contact support.');
         if(new Set(ids).size!==ids.length)throw new Error('The server returned duplicate question IDs. Refresh the question bank or contact support.');
       }
-      if(requestedAspirantSetup&&!aspirantToken())throw new Error("Please sign in again before starting an account quiz.");
+      if(requestedAspirantSetup&&!aspirantToken())throw new Error("Please sign in again before starting an account test.");
       const validQuizTime = Math.max(1, parseInt(quizTime) || 60);
       await dataManager.setUserSetting('quizTime', validQuizTime);
       await dataManager.setUserSetting('practiceMode', practiceMode);
@@ -347,16 +347,16 @@ function SectionSetupPage() {
 
       if(!await dataManager.setUserSetting('shuffleAnswerOptions', shuffleOptions)||!await dataManager.setUserSetting('shuffleQuestions', shuffleQuestions))throw new Error('Could not save shuffle settings.');
       const saved = await dataManager.setExamData('finalQuiz', shuffleOptions ? shuffleAnswerOptions(selectedQuestions) : selectedQuestions);
-      if (!saved) throw new Error('Could not save the selected quiz in this browser.');
+      if (!saved) throw new Error('Could not save the selected test in this browser.');
       const session = aspirantSetup?setupOwner:null;
       const eligible = aspirantSetup && session && aspirantToken()===session && isServerQuiz && ids.length <= 500 && ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,192}$/.test(id)) && new Set(ids).size === ids.length;
       if(aspirantSetup&&isServerQuiz&&!eligible)throw new Error("Account practice supports 1–500 uniquely identified server questions. Reduce your selection or refresh the question bank.");
-      if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize quiz state");
-      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), quizSettings:{practiceMode,quizTime:Math.min(300,validQuizTime),retryMode,enableDrawing,shuffleAnswerOptions:shuffleOptions,shuffleQuestions}, ...(aspirantSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize quiz metadata");
+      if(!await dataManager.setExamData('examState', {answers:{},review:{},current:0,fiftyFiftyUsed:{}}))throw new Error("Could not initialize test state");
+      if(!await dataManager.setExamData('examMeta', {startedAt:Date.now(), quizSettings:{practiceMode,quizTime:Math.min(300,validQuizTime),retryMode,enableDrawing,shuffleAnswerOptions:shuffleOptions,shuffleQuestions}, ...(aspirantSetup?{examName:(examName.trim()||new Date().toLocaleDateString('en-GB').replaceAll('/','-'))+' ('+(practiceMode?'Practice':'Exam')+')'}:{}), ...(eligible ? {aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:await sessionFingerprint(session)} : {})}))throw new Error("Could not initialize test metadata");
       navigate('/exam');
     } catch (error) {
-      console.error('Could not start quiz:', error);
-      alert(`⚠️ Could not start the quiz: ${error.message}`);
+      console.error('Could not start test:', error);
+      alert(`⚠️ Could not start the test: ${error.message}`);
     } finally {
       setIsStartingExam(false);
     }
@@ -395,7 +395,7 @@ function SectionSetupPage() {
   useEffect(() => {
     const handleKeyPress = (e) => {
       if (e.key === 'Escape') {
-        setSelectedQuestionIndex(null);
+        setShowModal(false);
       }
       if (e.key.toLowerCase() === 'm') {
         toggleDarkMode();
@@ -643,7 +643,7 @@ function SectionSetupPage() {
           })}
         </div>
 
-        {/* Quiz Configuration */}
+        {/* Test Configuration */}
         <div className="quiz-config-bar">
           <div className="config-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
@@ -701,7 +701,7 @@ function SectionSetupPage() {
           </div>
         </div>
 
-        {/* Start Quiz Button at Bottom */}
+        {/* Start Test Button at Bottom */}
         <div className="action-section">
           <button
             type="button"
@@ -714,7 +714,7 @@ function SectionSetupPage() {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             </span>
             <span className="btn-text">
-              {isStartingExam ? 'Loading selected questions…' : 'Start Quiz'}
+              {isStartingExam ? 'Loading selected questions…' : (practiceMode ? 'Start Practice' : 'Start Exam')}
             </span>
             <svg className="start-exam-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
           </button>

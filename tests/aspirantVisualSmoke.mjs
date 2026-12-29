@@ -154,10 +154,11 @@ try{
   await page.getByRole("textbox",{name:"Search topics"}).fill("Number System");
   assert.equal(await page.locator(".vn-home-folder-button[aria-expanded=true]").count(),3);
   await topic.check();
-  await page.getByRole("button",{name:"Continue to Quiz Setup"}).click();
+  await page.getByRole("button",{name:"Continue to Setup"}).click();
   await page.waitForURL("**/sections?mode=aspirant");
   await page.locator(".section-card").first().waitFor({state:"visible"});
   assert.equal(await page.locator(".config-practice input").isChecked(),false,"Aspirant practice defaults unchecked");
+  assert.equal(await page.getByRole("button",{name:"Start Exam",exact:true}).count(),1);
   await page.locator(".config-practice").click();
   assert.ok(await page.locator(".config-practice input").isChecked());
   const questionShuffle=page.getByRole("checkbox",{name:"Shuffle Questions"}),optionShuffle=page.getByRole("checkbox",{name:"Shuffle Options"});
@@ -169,7 +170,7 @@ try{
 
   await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
   const sync=page.waitForRequest(req=>req.url().endsWith("/api/auth/practice-progress")&&req.method()==="POST");
-  await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
+  await page.getByRole("button",{name:"Start Practice",exact:true}).click();
   await page.waitForURL("**/exam");
   const firstProgress=(await sync).postDataJSON();
   assert.equal(firstProgress.quizSettings.shuffleQuestions,false);assert.equal(firstProgress.quizSettings.shuffleAnswerOptions,true);
@@ -193,7 +194,7 @@ try{
   assert.deepEqual(completedPractice.answers,[correctIndex]);
   assert.equal(completedPractice.optionOrders[0][completedPractice.answers[0]],question.answer);
   for(const [path,selector,expected] of [
-   ["/",".vn-aspirant-home","Start a New Practice Quiz"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Aspirant"],["/history",".sd-history-card","Practice Quiz"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock Test"]
+   ["/",".vn-aspirant-home","Start Practice or Exam"],["/dashboard",".sd-tools","Detailed Analysis"],["/login",".vn-benefits","Secure Account"],["/signup",".vn-panel","Create Account"],["/profile",".vn-profile-identity","Sample Aspirant"],["/history",".sd-history-card","Practice"],["/wrong-questions",".vn-wrong-card","Which number"],["/bookmarks",".vn-wrong-card","Which number"],["/revision",".sr-card","Numbers"],["/mock-test","#vn-mock-exam","JKSSB JA"],["/analytics",".pa-answer","Correct"],["/resume",".vn-resume-card","Mock"]
   ]){
    console.log(`Checking ${device} ${dark?"dark":"light"} ${path}`);
    await page.goto("https://127.0.0.1:4173"+path);

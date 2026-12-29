@@ -11,6 +11,7 @@ import { shuffleAnswerOptions } from '../utils/shuffleAnswerOptions';
 import '../styles/ResultPage.css';
 
 function ResultPage() {
+  const [retakeLabel,setRetakeLabel]=useState("Test");
   const [mock,setMock]=useState(null);
   const [mockCloud,setMockCloud]=useState(null);
   const [questions, setQuestions] = useState([]);
@@ -66,7 +67,10 @@ function ResultPage() {
         // Process questions and replace image references with actual image data
         setImageMap(indexQuizImages(fileImageMap));
 
-        const config=(await dataManager.getExamData('examMeta'))?.mock||null;
+        const metadata=await dataManager.getExamData('examMeta');
+        const config=metadata?.mock||null;
+        const practice=metadata?.quizSettings?.practiceMode ?? await dataManager.getUserSetting('practiceMode', false);
+        setRetakeLabel(config ? 'Mock' : practice ? 'Practice' : 'Exam');
         setMock(config);
         if(config) setMockCloud(await dataManager.getExamResults('mockCloud:'+config.attemptId));
         setQuestions(questions || []);
@@ -287,7 +291,7 @@ function ResultPage() {
             </div>
           </div>
 
-          {mock&&<div style={{padding:14,textAlign:"center"}}><strong>Mock Test Marks: {Number((stats.correct*mock.marks-stats.incorrect*mock.penalty).toFixed(2))} / {stats.total*mock.marks}</strong><p>Correct +{mock.marks} · Incorrect −{mock.penalty} · Skipped 0</p><p>{mockCloud?'Cloud marks: '+mockCloud.marks+' / '+mockCloud.maxMarks:'Cloud submission not confirmed. Local marks may differ from the server result.'}</p></div>}
+          {mock&&<div style={{padding:14,textAlign:"center"}}><strong>Mock Marks: {Number((stats.correct*mock.marks-stats.incorrect*mock.penalty).toFixed(2))} / {stats.total*mock.marks}</strong><p>Correct +{mock.marks} · Incorrect −{mock.penalty} · Skipped 0</p><p>{mockCloud?'Cloud marks: '+mockCloud.marks+' / '+mockCloud.maxMarks:'Cloud submission not confirmed. Local marks may differ from the server result.'}</p></div>}
           {/* Performance Statistics */}
           <div className="performance-stats">
             <div className="stat-item correct-stat">
@@ -514,22 +518,22 @@ function ResultPage() {
               }
               const quiz = await dataManager.getExamData('finalQuiz');
               if (!Array.isArray(quiz) || quiz.length === 0) {
-                alert('Original quiz is no longer available. Please create a new quiz.');
+                alert('Original test is no longer available. Please create a new test.');
                 return;
               }
               const previousMeta=await dataManager.getExamData('examMeta');
               const owner=aspirantToken(),fingerprint=owner?await sessionFingerprint(owner):null;
               const accountRetake=!!(previousMeta?.aspirantAttemptId&&fingerprint&&previousMeta.aspirantSession===fingerprint&&aspirantToken()===owner);
-              if(accountRetake){const study=await loadStudy();if(!study.history.some(r=>r.attemptId===previousMeta.aspirantAttemptId))throw new Error('Original result is not yet synced. Open Quiz History and retry after sync.');}
+              if(accountRetake){const study=await loadStudy();if(!study.history.some(r=>r.attemptId===previousMeta.aspirantAttemptId))throw new Error('Original result is not yet synced. Open Test History and retry after sync.');}
               const cleared = await Promise.all([
                 ...['examState', 'examMeta'].map(key => dataManager.deleteExamData(key)),
                 ...['examAnswers', 'reviewMarks', 'retryAnswers', 'retryCompleted',
                   'retryQuestions', 'currentRetryIndex', 'retryStats'].map(key => dataManager.deleteExamResults(key))
               ]);
-              if (cleared.some(result => !result)) throw new Error('Could not reset quiz attempt.');
+              if (cleared.some(result => !result)) throw new Error('Could not reset attempt.');
               if (previousMeta?.quizSettings?.shuffleAnswerOptions ?? await dataManager.getUserSetting('shuffleAnswerOptions', false)) {
                 const saved = await dataManager.setExamData('finalQuiz', shuffleAnswerOptions(quiz));
-                if (!saved) throw new Error('Could not save shuffled quiz.');
+                if (!saved) throw new Error('Could not save shuffled test.');
               }
               if(accountRetake){
                 if(aspirantToken()!==owner)throw new Error('Aspirant session changed.');
@@ -539,12 +543,12 @@ function ResultPage() {
               }
               navigate('/exam', { replace: true });
             } catch (error) {
-              console.error('Retake quiz failed:', error);
-              alert('Could not restart quiz. Please try again.');
+              console.error('Retake test failed:', error);
+              alert('Could not restart test. Please try again.');
             }
           }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 8a7 7 0 0 1 12-2l2 6M18 16a7 7 0 0 1-12 2l-2-6"/></svg>
-            <span>Retake Quiz</span>
+            <span>Retake {retakeLabel}</span>
           </button>
         </div>
       </div>

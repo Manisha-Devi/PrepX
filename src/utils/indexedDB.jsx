@@ -302,8 +302,8 @@ export async function commitQuizRecords(records){
  try{
   await new Promise((resolve,reject)=>{
    const tx=db.transaction([...new Set(records.map(r=>r.store))],"readwrite");
-   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error("Quiz transaction aborted"));
-   tx.onerror=()=>reject(tx.error||new Error("Quiz transaction failed"));
+   tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||new Error("Test transaction aborted"));
+   tx.onerror=()=>reject(tx.error||new Error("Test transaction failed"));
    try{for(const r of records)tx.objectStore(r.store).put(r.value);}catch(error){tx.abort();reject(error);}
   });
  }finally{db.close();}

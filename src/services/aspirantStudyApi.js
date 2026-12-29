@@ -270,7 +270,7 @@ export function flushPendingPractice(id,owner=aspirantToken()){
 }
 async function stageSnapshot(id,snapshot,version,fingerprint){
  const key=pendingKey(fingerprint,id),previous=await readRecord(key);
- if(previous&&(!equal(previous.questionIds,snapshot.questionIds)||!equal(previous.optionOrders,snapshot.optionOrders)))throw conflict("Local quiz identity changed — recovery blocked");
+ if(previous&&(!equal(previous.questionIds,snapshot.questionIds)||!equal(previous.optionOrders,snapshot.optionOrders)))throw conflict("Local test identity changed — recovery blocked");
  await persist(key,{...snapshot,version:previous?.version??version,updatedAt:Date.now(),inFlight:previous?.inFlight??null});
 }
 export function createProgressSync(attemptId,questionIds,initialVersion=0,optionOrders,quizSettings,retakeOf,examName){
@@ -344,7 +344,7 @@ export function quizSettingsForRetake(record,questionCount){
  if(record.quizSettings)return record.quizSettings;
  if(record.mode==="mock")throw new Error("Mock configuration missing.");
  // Old history did not record Practice vs timed exam. Ask instead of guessing.
- const choice=window.prompt("Original mode was not saved for this older quiz. Enter Practice or Exam to retake it:","Practice");
+ const choice=window.prompt("Original mode was not saved for this older test. Enter Practice or Exam to retake it:","Practice");
  if(choice===null)return null;
  const mode=choice.trim().toLowerCase();
  if(!["practice","exam"].includes(mode))throw new Error("Enter Practice or Exam.");
@@ -376,10 +376,10 @@ export async function startHistoryRetake(recovered,owner=aspirantToken()){
   meta={startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint,quizSettings:settings,retakeOf:record.attemptId};
  }
  if(aspirantToken()!==owner)throw new Error("Session changed");
- for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save quiz settings");
+ for(const [key,value] of Object.entries(settings))if(!await dataManager.setUserSetting(key,value))throw new Error("Could not save test settings");
  for(const key of ["examAnswers","reviewMarks","retryAnswers","retryCompleted","retryQuestions","currentRetryIndex","retryStats"])await dataManager.deleteExamResults(key);
  const writes=await Promise.all([dataManager.setExamData("finalQuiz",questions),dataManager.setFileImageMap(fileImageMap||{}),dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}}),dataManager.setExamData("examMeta",meta)]);
- if(writes.some(v=>!v))throw new Error("Local quiz setup failed");
+ if(writes.some(v=>!v))throw new Error("Local setup failed");
  return true;
 }
 
@@ -389,7 +389,7 @@ export function pauseMockOnExit(attemptId,version,owner=aspirantToken()){
  fetch("/api/auth/mock-pause",{method:"POST",credentials:"same-origin",cache:"no-store",headers:cookieHeaders(owner),body:JSON.stringify({attemptId,version}),keepalive:true}).catch(()=>{});
 }
 
-// One completed quiz card per original quiz; every attempt is retained for review.
+// One completed test card per original test; every attempt is retained for review.
 export function groupCompletedQuizzes(records){
  const groups=new Map();
  for(const r of records){const key=r.quizId||r.attemptId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}

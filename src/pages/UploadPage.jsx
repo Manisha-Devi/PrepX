@@ -305,7 +305,7 @@ function UploadPage() {
       }
 
       // Store data in IndexedDB
-      console.log('Storing quiz data:', allData);
+      console.log('Storing test data:', allData);
       await dataManager.setExamData('quizData', allData);
       await dataManager.setUserSetting('quizTime', quizTime);
 
@@ -315,10 +315,10 @@ function UploadPage() {
         console.log('Stored file image map:', fileImageMap);
       }
 
-      // Store individual quiz texts and images in IndexedDB
+      // Store individual test texts and images in IndexedDB
       const db = await openDb();
 
-      // Store texts for each quiz file
+      // Store texts for each test file
       for (const item of allData) {
         const { storeJSONFile } = await import('../utils/indexedDB');
         await storeJSONFile(item.name + '.json', item.questions);
@@ -445,15 +445,15 @@ function UploadPage() {
       <div className="upload-content">
         <div className="upload-section">
             {/* <div className="section-header">
-              <h2>📁 Upload Quiz Files</h2>
-              <p>Upload JSON files and configure your quiz settings</p>
+              <h2>📁 Upload Question Files</h2>
+              <p>Upload JSON files and configure your test settings</p>
             </div> */}
 
             {/* File Upload Area */}
             <div className="upload-area">
               <div className="upload-instructions">
-                <h3>📁 Upload Quiz Files</h3>
-                <p>Select or drag your JSON quiz files to get started</p>
+                <h3>📁 Upload Question Files</h3>
+                <p>Select or drag your JSON question files to get started</p>
               </div>
 
               <div className="file-input-container">

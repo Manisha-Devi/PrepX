@@ -90,7 +90,7 @@ try{
  const admin=await fetch(backendOrigin+"/api/admin/monitor",{headers:{Authorization:"Bearer "+"m".repeat(48)}});assert.equal(admin.status,200);assert.match(admin.headers.get("cache-control"),/no-store/);assert.ok((await admin.json()).traffic.requests>0);
  await page.getByRole("button",{name:"Expand All",exact:true}).click();
  await page.getByRole("checkbox",{name:"Select Mathematics",exact:true}).check();
- await page.getByRole("button",{name:"Continue to Quiz Setup"}).click();
+ await page.getByRole("button",{name:"Continue to Setup"}).click();
  await page.locator(".section-card").first().waitFor();
  assert.equal(await page.locator(".config-practice input").isChecked(),false);
  await page.locator(".config-practice").click();
@@ -101,7 +101,7 @@ try{
 
  await page.locator(".difficulty-level-0 button[title=Increase]").first().click();
  const pending=page.waitForResponse(res=>res.url().endsWith("/api/auth/practice-progress")&&res.status()===200);
- await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
+ await page.getByRole("button",{name:"Start Practice",exact:true}).click();
  await page.waitForURL("**/exam");
  const initial=(await (await pending).json()).progress;
  assert.equal(initial.quizSettings.shuffleQuestions,true);assert.equal(initial.quizSettings.shuffleAnswerOptions,false);
@@ -156,7 +156,7 @@ try{
   await page.getByRole("button",{name:"Expand All",exact:true}).click();
   await page.getByRole("checkbox",{name:"Select Shuffle Alpha",exact:true}).check();
   await page.getByRole("checkbox",{name:"Select Shuffle Beta",exact:true}).check();
-  await page.getByRole("button",{name:guest?/Continue with 2 topics/:/Continue to Quiz Setup/}).click();
+  await page.getByRole("button",{name:guest?/Continue with 2 topics/:/Continue to Setup/}).click();
   await page.locator(".section-card").first().waitFor();
   const sections=page.locator(".section-card");
   assert.equal(await sections.count(),2);
@@ -168,7 +168,7 @@ try{
   await page.getByRole("checkbox",{name:"Shuffle Questions",exact:true}).check();
   assert.equal(await page.getByRole("checkbox",{name:"Shuffle Options",exact:true}).isChecked(),false);
   const selected=page.waitForResponse(res=>res.url().endsWith("/api/question-bank/select")&&res.status()===200);
-  await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
+  await page.getByRole("button",{name:"Start Exam",exact:true}).click();
   await page.waitForURL("**/exam");
   const response=await selected,source=(await response.json()).questions;
   assert.ok(response.request().postDataJSON().files.every(f=>f.mode==="range"&&f.shuffleQuestions===false));

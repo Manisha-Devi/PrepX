@@ -174,7 +174,7 @@ export default function MockTestSetup(){
  };
  async function start(){
   if(step!==3||!valid||busy)return;
-  if(!window.confirm("Start timed mock test? The current local quiz will be replaced."))return;
+  if(!window.confirm("Start timed mock test? The current local test will be replaced."))return;
   setBusy(true);setError("");
   try{
    const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
@@ -223,7 +223,7 @@ export default function MockTestSetup(){
  };
  const shiftDraft=delta=>setDraft(String(round(Math.min(selectedCard.max,Math.max(selectedCard.min,(Number.isFinite(draftValue)?draftValue:selectedCard.min)+delta*selectedCard.step)))));
  const numberChoice=(label,options,value,setter)=><div className="vn-field"><b>{label}</b><div className="vn-choice-row">{options.map(x=><button type="button" key={x} aria-pressed={value===x} onClick={()=>setter(x)}>{x===0?"None":x}</button>)}</div></div>;
- return <main className={"sd vn-mock "+(dark?"sd-dark":"")}><AspirantHeader title="Mock Test" icon="test" dark={dark} onTheme={()=>setDark(v=>!v)}/><section>
+ return <main className={"sd vn-mock "+(dark?"sd-dark":"")}><AspirantHeader title="Mock" icon="test" dark={dark} onTheme={()=>setDark(v=>!v)}/><section>
  <div className="vn-stepper">{["Exam","Subjects","Finish"].map((label,i)=><div key={label} className={step>=i+1?"active":""}><span>{i+1}</span><small>{label}</small></div>)}</div>
  {error&&<ErrorState message={error} onRetry={!loaded?()=>setRefresh(n=>n+1):undefined}/>}
  <div className="vn-mock-panel">

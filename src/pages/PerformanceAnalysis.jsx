@@ -3,7 +3,7 @@ import AspirantIcon from "../components/AspirantIcon";
 import {AspirantHeader} from "../components/AspirantNavigation";
 import React,{useEffect,useState} from "react";
 import {Link,useNavigate} from "react-router-dom";
-import {loadStudy,aspirantToken,studyRequest,sessionFingerprint} from "../services/aspirantStudyApi";
+import {savedQuizMode,loadStudy,aspirantToken,studyRequest,sessionFingerprint} from "../services/aspirantStudyApi";
 import dataManager from "../utils/dataManager";
 import SubjectPerformance from "../components/SubjectPerformance";
 import "./AspirantDashboard.css";
@@ -15,7 +15,7 @@ export default function PerformanceAnalysis(){
  const navigate=useNavigate(),[data,setData]=useState(null),[mode,setMode]=useState("all"),[days,setDays]=useState(7),[dark,setDark]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [refresh,setRefresh]=useState(0),[loadFailed,setLoadFailed]=useState(false);
  useEffect(()=>{let active=true;setError("");setLoadFailed(false);if(!aspirantToken()){navigate("/login",{replace:true});return;}Promise.all([loadStudy("summary"),studyRequest("settings")]).then(([d,s])=>{if(active){setData(d);setDark(!!s.settings.dark);}}).catch(e=>{if(active){setLoadFailed(true);setError(e.message);}});return()=>{active=false;};},[navigate,refresh]);
- const now=Date.now(),history=(data?.history||[]).filter(r=>(mode==="all"||r.mode===mode)&&(!days||r.completedAt>=now-days*86400000));
+ const now=Date.now(),history=(data?.history||[]).filter(r=>(mode==="all"||savedQuizMode(r)===mode)&&(!days||r.completedAt>=now-days*86400000));
  const scored=history.filter(r=>r.scoreVerified&&Number.isFinite(r.correct)&&Number.isFinite(r.wrong)&&Number.isFinite(r.skipped)),correct=sum(scored,"correct"),wrong=sum(scored,"wrong"),skipped=sum(scored,"skipped"),attempted=correct+wrong,total=attempted+skipped;
  const timed=scored.filter(r=>Number.isFinite(r.durationSeconds)&&r.durationSeconds>=0&&r.answered>0),avg=timed.length?Math.round(sum(timed,"durationSeconds")/sum(timed,"answered")):null;
  const topics=new Map(),levels=new Map();
@@ -27,7 +27,7 @@ export default function PerformanceAnalysis(){
  const trend=[...scored].sort((a,b)=>a.completedAt-b.completedAt).slice(-15);
  const donut=total?"conic-gradient(#22c55e 0 "+correct/total*100+"%, #ef4444 "+correct/total*100+"% "+attempted/total*100+"%, #f59e0b "+attempted/total*100+"% 100%)":"#cbd5e1";
  async function practice(){
-  if(!weak.length||busy||!window.confirm("Practice weak topics? This replaces your current local quiz."))return;
+  if(!weak.length||busy||!window.confirm("Practice weak topics? This replaces your current local test."))return;
   setBusy(true);setError("");
   try{
    const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
@@ -35,16 +35,16 @@ export default function PerformanceAnalysis(){
    if(!fingerprint||aspirantToken()!==owner)throw new Error("Aspirant session changed");
    const questions=result.questions;
    for(const [k,v] of [["practiceMode",true],["retryMode",false],["enableDrawing",false],["quizTime",questions.length]])if(!await dataManager.setUserSetting(k,v))throw new Error("Could not save settings");
-   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(result.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice quiz");
+   if(!await dataManager.setExamData("finalQuiz",questions)||!await dataManager.setFileImageMap(result.fileImageMap||{})||!await dataManager.setExamData("examState",{answers:{},current:0,review:{},fiftyFiftyUsed:{}})||!await dataManager.setExamData("examMeta",{startedAt:Date.now(),aspirantAttemptId:crypto.randomUUID(),aspirantVersion:0,aspirantSession:fingerprint}))throw new Error("Could not save practice session");
    navigate("/exam");
   }catch(e){setError(e.message);}finally{setBusy(false);}
  }
  const topicCard=(rows,title,c)=><div className={"sd-tool "+c}><b>{title}</b>{rows.length?rows.map(t=><small key={JSON.stringify([t.subject,t.topic])}>{t.subject} · {t.topic} — {pct(accuracy(t))} ({t.correct+t.wrong} attempted)</small>):<small>Not enough qualifying data</small>}</div>;
  return <main className={"sd pa "+(dark?"sd-dark":"")}><AspirantHeader title="Detailed Analysis" icon="chart" dark={dark} onTheme={()=>setDark(v=>!v)}/><section>
- <h2>Your Performance</h2><div className="pa-filters"><select aria-label="Quiz type" value={mode} onChange={e=>setMode(e.target.value)}><option value="all">All Tests</option><option value="practice">Practice</option><option value="mock">Mock Test</option></select>{[[7,"7 Days"],[30,"30 Days"],[0,"All Time"]].map(([v,l])=><button key={v} aria-pressed={days===v} onClick={()=>setDays(v)}>{l}</button>)}</div>
+ <h2>Your Performance</h2><div className="pa-filters"><select aria-label="Mode" value={mode} onChange={e=>setMode(e.target.value)}><option value="all">All Tests</option><option value="practice">Practice</option><option value="exam">Exam</option><option value="mock">Mock</option></select>{[[7,"7 Days"],[30,"30 Days"],[0,"All Time"]].map(([v,l])=><button key={v} aria-pressed={days===v} onClick={()=>setDays(v)}>{l}</button>)}</div>
  {error&&<ErrorState message={error} onRetry={loadFailed?()=>setRefresh(n=>n+1):undefined}/>} {!data&&!loadFailed&&<LoadingState label="Loading your performance…"/>}{data&&<>
  <div className="sd-grid sd-stats">{[[history.length,"Tests Completed","lavender"],[sum(history,"answered"),"Questions Attempted","blue"],[pct(accuracy({correct,wrong})),"Accuracy","green"],[avg===null?"—":avg+"s","Avg elapsed / answer","orange"]].map(([v,l,c])=><div className={"sd-tile "+c} key={l}><strong>{v}</strong><AspirantIcon name={l==="Tests Completed"?"test":l==="Questions Attempted"?"book":l==="Accuracy"?"target":"history"}/><span>{l}</span></div>)}</div>
- <h3>Performance Trend</h3><div className="pa-chart">{trend.length?<svg viewBox="0 0 300 120" role="img" aria-label="Accuracy trend for last scored attempts"><path d="M20 10 V110 H290 M20 60 H290 M20 10 H290" stroke="#aab1bf" fill="none" strokeDasharray="3 3"/><polyline points={trend.map((r,i)=>[20+i*270/Math.max(1,trend.length-1),110-(accuracy(r)??0)].join(",")).join(" ")} stroke="#7664cf" strokeWidth="3" fill="none"/>{trend.map((r,i)=><circle key={r.attemptId} cx={20+i*270/Math.max(1,trend.length-1)} cy={110-(accuracy(r)??0)} r="4" fill="#7664cf"><title>{new Date(r.completedAt).toLocaleDateString("en-IN")} · {pct(accuracy(r))}</title></circle>)}</svg>:<p>No scored quizzes for this period.</p>}<small>Last {trend.length} scored attempts · accuracy, not marks</small></div>
+ <h3>Performance Trend</h3><div className="pa-chart">{trend.length?<svg viewBox="0 0 300 120" role="img" aria-label="Accuracy trend for last scored attempts"><path d="M20 10 V110 H290 M20 60 H290 M20 10 H290" stroke="#aab1bf" fill="none" strokeDasharray="3 3"/><polyline points={trend.map((r,i)=>[20+i*270/Math.max(1,trend.length-1),110-(accuracy(r)??0)].join(",")).join(" ")} stroke="#7664cf" strokeWidth="3" fill="none"/>{trend.map((r,i)=><circle key={r.attemptId} cx={20+i*270/Math.max(1,trend.length-1)} cy={110-(accuracy(r)??0)} r="4" fill="#7664cf"><title>{new Date(r.completedAt).toLocaleDateString("en-IN")} · {pct(accuracy(r))}</title></circle>)}</svg>:<p>No scored tests for this period.</p>}<small>Last {trend.length} scored attempts · accuracy, not marks</small></div>
  <h3>Answer Analysis</h3><div className="pa-answer"><div className="pa-donut" style={{background:donut}}><span>{pct(accuracy({correct,wrong}))}</span></div><div>{[[correct,"Correct","#22c55e"],[wrong,"Incorrect","#ef4444"],[skipped,"Skipped","#f59e0b"]].map(([n,l,c])=><p key={l}><span style={{color:c}}>●</span> {l}: <b>{n}</b></p>)}</div></div>
  <SubjectPerformance history={scored}/>
  <h3>Difficulty Performance</h3>{["Easy","Medium","Hard","Unknown"].map(l=>{const r=levels.get(l);return r?<div className={"sd-tool "+(l==="Easy"?"green":l==="Hard"?"red":"orange")} key={l} style={{marginBottom:8}}><b>{l} · {pct(accuracy(r))}</b><progress max="100" value={accuracy(r)??0}/><small>{r.correct} correct / {r.correct+r.wrong} attempted</small></div>:null;})}{!levels.size&&<p>No saved difficulty breakdown yet.</p>}
