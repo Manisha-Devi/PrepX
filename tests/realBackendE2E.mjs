@@ -26,6 +26,10 @@ try{
  const bank=createQuestionBankService({assetDirectory:bankDir,resourceDirectory:resourceDir});
  const fixture={question:"<b>Which number is even?</b> $2+2$ <img src='javascript:alert(1)' onerror='window.__realXss=1'>",options:["1","2","3","5"],answer:1,subject:"Mathematics",topic:"Numbers",level:0,explanation:"2 is even."};
  assert.equal((await bank.importUploadedFiles([{filename:"Math",questions:[fixture],metadata:{title:"Mathematics",index:["Mathematics","Arithmetic","Number System"],exams:["JKSSB JA"]}}])).imported,1);
+ for(const name of ["Shuffle Alpha","Shuffle Beta"]){
+  const questions=[1,2].map(n=>({question:name+" question "+n,options:["A","B","C","D"],answer:1,subject:"Shuffle Test",topic:name,level:0,explanation:"B"}));
+  assert.equal((await bank.importUploadedFiles([{filename:name,questions,metadata:{title:name,index:["Shuffle Test"],exams:["JKSSB JA"]}}])).imported,1);
+ }
  const db=await openAspirantDatabase(path.join(root,"aspirant"),{key:"ab".repeat(32)});
  const api=createApiApp({questionBank:bank,aspirantRouter:createAspirantAuthRouter(db,{lookupQuestions:bank.lookupQuestions}),backupHandler:(_q,res)=>res.sendStatus(401),env:{CORS_ORIGINS:origin,MONITOR_ADMIN_TOKEN:"m".repeat(48)}});
  backend=await start(api,4175);
@@ -145,6 +149,45 @@ try{
  await page.getByRole("button",{name:"Logout",exact:true}).click();
  await page.waitForURL("**/login");
  assert.equal((await context.cookies()).filter(c=>c.name==="__Secure-vn_session").length,0);
+
+ // Fresh range selections are returned in source order by the API, just as on the older live
+ // backend. Both Guest and Login must perform real question reordering in the browser.
+ async function assertFreshQuestionShuffle(guest){
+  await page.getByRole("button",{name:"Expand All",exact:true}).click();
+  await page.getByRole("checkbox",{name:"Select Shuffle Alpha",exact:true}).check();
+  await page.getByRole("checkbox",{name:"Select Shuffle Beta",exact:true}).check();
+  await page.getByRole("button",{name:guest?/Continue with 2 topics/:/Continue to Quiz Setup/}).click();
+  await page.locator(".section-card").first().waitFor();
+  const sections=page.locator(".section-card");
+  assert.equal(await sections.count(),2);
+  for(const card of await sections.all())await card.getByRole("checkbox",{name:"Question Range",exact:true}).check();
+  await page.getByRole("checkbox",{name:"Shuffle Questions",exact:true}).check();
+  assert.equal(await page.getByRole("checkbox",{name:"Shuffle Options",exact:true}).isChecked(),false);
+  const selected=page.waitForResponse(res=>res.url().endsWith("/api/question-bank/select")&&res.status()===200);
+  await page.getByRole("button",{name:"Start Quiz",exact:true}).click();
+  await page.waitForURL("**/exam");
+  const response=await selected,source=(await response.json()).questions;
+  assert.ok(response.request().postDataJSON().files.every(f=>f.mode==="range"&&f.shuffleQuestions===false));
+  assert.equal(source.length,4);
+  const arranged=await poll(async()=>{const q=await readLocal("finalQuiz");return q?.length===4?q:null;});
+  assert.deepEqual(arranged.map(q=>q.section),source.map(q=>q.section));
+  assert.deepEqual(arranged.map(q=>q.questionId),[source[1],source[0],source[3],source[2]].map(q=>q.questionId));
+  for(const q of arranged){assert.deepEqual(q.options,["A","B","C","D"]);assert.equal(q.answer,1);}
+  if(guest)assert.equal(await page.getByRole("navigation",{name:"Aspirant navigation"}).count(),0);
+  console.log((guest?"Guest":"Login")+" two-section question-only shuffle passed");
+ }
+ await page.getByRole("link",{name:/Quick Practice/}).click();
+ await page.locator(".vn-folder-button").first().waitFor();
+ await assertFreshQuestionShuffle(true);
+ await page.goto(origin+"/signup");
+ const shuffleForm=page.locator("form.vn-auth-form");
+ await shuffleForm.getByLabel("Full name",{exact:true}).fill("Shuffle Aspirant");
+ await shuffleForm.getByLabel("Email Address",{exact:true}).fill("shuffle@example.test");
+ await shuffleForm.getByLabel("Password",{exact:true}).fill("integration-only-password");
+ await shuffleForm.getByRole("button",{name:"Create Account",exact:true}).click();
+ await page.waitForURL(origin+"/");
+ await page.getByText("Welcome, Shuffle Aspirant",{exact:true}).waitFor();
+ await assertFreshQuestionShuffle(false);
  assert.deepEqual(errors,[]);
  const entries=await page.coverage.stopJSCoverage();
  const report=summarizeBrowserCoverage(entries,origin);

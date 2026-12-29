@@ -1,5 +1,5 @@
 import ShuffleChoices from "../components/ShuffleChoices";
-import {selectLocalSection} from "../utils/shuffleQuestions";
+import {selectLocalSection,shuffleQuestionsWithinSections} from "../utils/shuffleQuestions";
 import ExamNameField from "../components/ExamNameField";
 import {safeQuestionImage} from "../utils/questionHtml";
 import React, { useEffect, useState } from 'react';
@@ -285,7 +285,8 @@ function SectionSetupPage() {
             return {
               filename: file.name,
               mode: 'range',
-              shuffleQuestions,
+              // The browser applies question order once after selection, including on legacy backends.
+              shuffleQuestions: false,
               startIndex: range?.startIndex,
               endIndex: range?.endIndex
             };
@@ -294,7 +295,7 @@ function SectionSetupPage() {
           return {
             filename: file.name,
             mode: 'difficulty',
-            shuffleQuestions,
+            shuffleQuestions: false,
             counts: questionCounts[fileIndex] || { 0: 0, 1: 0, 2: 0 }
           };
         });
@@ -310,7 +311,7 @@ function SectionSetupPage() {
           throw new Error(result.error || 'Could not fetch selected questions from the server.');
         }
 
-        selectedQuestions = result.questions || [];
+        selectedQuestions = shuffleQuestionsWithinSections(result.questions || [],shuffleQuestions);
         const imagesSaved = await dataManager.setFileImageMap(result.fileImageMap || {});
         if (!imagesSaved) {
           throw new Error('Could not save the selected quiz images in this browser.');

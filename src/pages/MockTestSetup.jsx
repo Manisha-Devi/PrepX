@@ -1,4 +1,5 @@
 import ShuffleChoices from "../components/ShuffleChoices";
+import {shuffleQuestionsWithinSections} from "../utils/shuffleQuestions";
 import {compareTopicNames} from "../utils/topicOrdering";
 import ExamNameField from "../components/ExamNameField";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
@@ -177,15 +178,17 @@ export default function MockTestSetup(){
   try{
    const owner=aspirantToken(),fingerprint=await sessionFingerprint(owner);
    const selections=activeFiles.map(f=>{
-    if(sectionShuffleSettings[f.filename]){const {startIndex,endIndex}=questionRanges[f.filename];return {filename:f.filename,mode:"range",startIndex,endIndex,shuffleQuestions};}
-    return {filename:f.filename,mode:"difficulty",shuffleQuestions,counts:Object.fromEntries([0,1,2].map(l=>[l,questionCounts[f.filename]?.[l]||0]))};
+    if(sectionShuffleSettings[f.filename]){const {startIndex,endIndex}=questionRanges[f.filename];return {filename:f.filename,mode:"range",startIndex,endIndex,shuffleQuestions:false};}
+    return {filename:f.filename,mode:"difficulty",shuffleQuestions:false,counts:Object.fromEntries([0,1,2].map(l=>[l,questionCounts[f.filename]?.[l]||0]))};
    });
    const response=await fetch(base+"/api/question-bank/select",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selections}),signal:AbortSignal.timeout(30000)});
    if(!response.ok)throw new Error("Could not select mock questions");
    const result=await response.json();
    if(result.questions?.length!==target)throw new Error("Question count changed; reload and try again");
    if(!fingerprint||aspirantToken()!==owner)throw new Error("Session changed");
-   const questions=shuffle?shuffleAnswerOptions(result.questions):result.questions;
+   // Select on the server, then order once in the browser so old servers cannot ignore the toggle.
+   const questionOrder=shuffleQuestionsWithinSections(result.questions,shuffleQuestions);
+   const questions=shuffle?shuffleAnswerOptions(questionOrder):questionOrder;
    const sections=sectional?activeFiles.map(f=>({count:countFor(f),minutes:minutes[f.filename]})):null;
    // Match section boundaries to selected banks, rather than relying on response order.
    const ordered=activeFiles.flatMap(f=>questions.filter(q=>q.section===f.filename));

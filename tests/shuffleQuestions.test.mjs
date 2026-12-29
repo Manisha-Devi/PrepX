@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {selectLocalSection} from "../src/utils/shuffleQuestions.js";
+import {selectLocalSection,shuffleQuestionsWithinSections} from "../src/utils/shuffleQuestions.js";
 import {shuffleAnswerOptions} from "../src/utils/shuffleAnswerOptions.js";
 const make=(section,n,level)=>({questionId:section+n,section,level,question:"Choose the correct item",options:["alpha","beta","gamma"],answer:1});
 const a=[make("A",1,0),make("A",2,1),make("A",3,0)],b=[make("B",1,0),make("B",2,1)];
@@ -29,4 +29,30 @@ test("difficulty subset is in bank order when Questions is unchecked; range is u
 });
 test("enabled Questions reorders a two-question section even on identity draw",()=>{
  assert.notDeepEqual(ids(selectLocalSection(b,{mode:"range",startIndex:1,endIndex:2,shuffleQuestions:true},()=>0.999)),ids(b));
+});
+
+test("server-backed Guest, Aspirant and Mock reorder once within each section, even if API returns original order",()=>{
+ const source=[...a,...b,make("C",1,0)],original=structuredClone(source);
+ for(const enabled of [false,true])for(const options of [false,true]){
+  // Use an identity Fisher–Yates draw to verify the explicit reorder guarantee.
+  const arranged=shuffleQuestionsWithinSections(source,enabled,()=>0.9999);
+  const quiz=options?shuffleAnswerOptions(arranged,()=>0):arranged;
+  assert.deepEqual(quiz.map(q=>q.section),source.map(q=>q.section));
+  assert.equal(new Set(ids(quiz)).size,source.length);
+  if(enabled){
+   assert.notDeepEqual(ids(quiz.slice(0,3)),ids(a));
+   assert.deepEqual(ids(quiz.slice(3,5)),ids([...b].reverse()));
+  }else assert.deepEqual(ids(quiz),ids(source));
+  assert.equal(quiz.at(-1).questionId,"C1");
+  quiz.forEach(q=>{assert.equal(q.options[q.answer],"beta");if(!options)assert.deepEqual(q.options,["alpha","beta","gamma"]);});
+ }
+ assert.deepEqual(source,original);
+});
+test("even interleaved section slots never exchange questions across section names",()=>{
+ const source=[a[0],b[0],a[1],b[1],a[2]];
+ const arranged=shuffleQuestionsWithinSections(source,true,()=>0.9999);
+ assert.deepEqual(arranged.map(q=>q.section),source.map(q=>q.section));
+ assert.notDeepEqual(ids(arranged.filter(q=>q.section==="A")),ids(a));
+ assert.notDeepEqual(ids(arranged.filter(q=>q.section==="B")),ids(b));
+ assert.throws(()=>shuffleQuestionsWithinSections([{questionId:"bad"}],true),/section information/);
 });
