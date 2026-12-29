@@ -1,3 +1,4 @@
+import { railwayOrigin } from "../apiOrigin.js";
 import ShuffleChoices from "../components/ShuffleChoices";
 import {selectLocalSection,shuffleQuestionsWithinSections} from "../utils/shuffleQuestions";
 import ExamNameField from "../components/ExamNameField";
@@ -10,7 +11,7 @@ import dataManager from '../utils/dataManager';
 import { shuffleAnswerOptions } from '../utils/shuffleAnswerOptions';
 import '../styles/SectionSetupPage.css';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://prepx.onvoroa.com").replace(/\/+$/, "");
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || railwayOrigin;
 
 const getFileQuestionCount = (file) =>
   Number.isInteger(file?.questionCount)

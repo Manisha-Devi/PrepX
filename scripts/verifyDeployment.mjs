@@ -1,3 +1,4 @@
+import {apiOrigin} from "../src/apiOrigin.js";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 const [front,back,frontSha,backSha]=process.argv.slice(2);
@@ -32,4 +33,4 @@ export async function verify(front,back,frontSha,backSha){
  const bank=await get(b+"/api/question-bank");assert.equal(bank.status,200);const data=await bank.json();assert.ok(Array.isArray(data.files)&&data.files.length>0);
  return {ok:true,frontendRelease:frontSha,backendRelease:backSha,assets:release.assets.length,questionFiles:data.files.length};
 }
-if(process.argv[1]?.endsWith("verifyDeployment.mjs")){try{console.log(JSON.stringify(await verify(front,back,frontSha,backSha)));}catch(error){console.error("Deployment verification failed:",error.name);process.exitCode=1;}}
+if(process.argv[1]?.endsWith("verifyDeployment.mjs")){try{console.log(JSON.stringify(await verify(front,apiOrigin(back),frontSha,backSha)));}catch(error){console.error("Deployment verification failed:",error.name);process.exitCode=1;}}

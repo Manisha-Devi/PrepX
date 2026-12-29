@@ -1,3 +1,4 @@
+import { apiOrigin } from "../../../src/apiOrigin.js";
 // Cloudflare Pages same-origin auth gateway. No secrets or tokens in the browser bundle.
 const cookieName="__Secure-vn_session";
 const baseHeaders={"Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"};
@@ -11,7 +12,7 @@ export async function onRequest({request,env}){
  if(!/^\/api\/auth\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?$/.test(url.pathname))return fail(404,"Unknown authentication route.");
  let upstream;
  try{
-  const target=new URL(env?.AUTH_API_ORIGIN||"https://prepx.onvoroa.com");
+  const target=new URL(apiOrigin(env?.AUTH_API_ORIGIN));
   if(target.protocol!=="https:"||target.username||target.password||target.pathname!=="/"||target.search||target.hash||target.origin===url.origin)throw Error("Invalid origin");
   upstream=new URL(url.pathname+url.search,target.origin);
  }catch{return fail(503,"Auth gateway not configured.");}

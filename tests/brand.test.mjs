@@ -35,11 +35,18 @@ test("rebrand recognizes legacy session key and uses the renamed API origin",asy
  const session=await read("src/services/aspirantStudyApi.js"),proxy=await read("vite.config.js"),gateway=await read("functions/api/auth/[[path]].js");
  assert.ok(session.includes("prepx.aspirant.session"));
  assert.ok(session.includes("vidyaneer.student.session"));
- assert.ok(proxy.includes("https://prepx.onvoroa.com"));
- assert.ok(gateway.includes("https://prepx.onvoroa.com"));
- for(const file of ["public/_headers","src/pages/AspirantHome.jsx","src/pages/ServerDataPage.jsx","src/pages/MockTestSetup.jsx","src/pages/SectionSetupPage.jsx"]){
+ const {apiOrigin, railwayOrigin}=await import("../src/apiOrigin.js");
+ assert.equal(railwayOrigin,"https://prepx-production-26467cec.up.railway.app");
+ assert.equal(apiOrigin("https://prepx.onvoroa.com/"), railwayOrigin);
+ assert.equal(apiOrigin("https://127.0.0.1:4174/"),"https://127.0.0.1:4174");
+ assert.ok(proxy.includes("target: railwayOrigin"));
+ assert.ok(gateway.includes("apiOrigin(env?.AUTH_API_ORIGIN)"));
+ const headers=await read("public/_headers");
+ assert.ok(headers.includes("connect-src 'self' "+railwayOrigin));
+ assert.ok(!headers.includes("onvoroa.com"));
+ for(const file of ["src/pages/AspirantHome.jsx","src/pages/ServerDataPage.jsx","src/pages/MockTestSetup.jsx","src/pages/SectionSetupPage.jsx"]){
   const source=await read(file);
-  assert.ok(source.includes("https://prepx.onvoroa.com"),file);
-  assert.ok(!source.includes("https://vidyaneer.onvoroa.com"),file);
+  assert.ok(source.includes("railwayOrigin"),file);
+  assert.ok(!source.includes("onvoroa.com"),file);
  }
 });

@@ -1,3 +1,4 @@
+import { railwayOrigin } from "../apiOrigin.js";
 import ShuffleChoices from "../components/ShuffleChoices";
 import {shuffleQuestionsWithinSections} from "../utils/shuffleQuestions";
 import {compareTopicNames} from "../utils/topicOrdering";
@@ -14,7 +15,7 @@ import {shuffleAnswerOptions} from "../utils/shuffleAnswerOptions";
 import "./AspirantDashboard.css";
 import "./AspirantHome.css";
 import "../styles/SectionSetupPage.css";
-const base=(import.meta.env.VITE_API_BASE_URL||"https://prepx.onvoroa.com").replace(/\/+$/,"");
+const base = import.meta.env.VITE_API_BASE_URL || railwayOrigin;
 const round=n=>Number(n.toFixed(2));
 const getFileQuestionCount=f=>Math.max(0,Math.trunc(Number(f.questionCount)||0));
 const getFileLevelCounts=f=>Object.fromEntries([0,1,2].map(l=>[l,Math.max(0,Math.trunc(Number(f.levelCounts?.[l])||0))]));
