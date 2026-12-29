@@ -58,7 +58,7 @@ function ServerDataPage() {
     setError("");
     try {
       const body=await loadQuestionBank(API_BASE_URL);
-      setFiles(body.files);
+      setFiles(body.files);if(body.files[0]?.defaultExam)setExam(body.files[0].defaultExam);
       setSelectedNames(old => old.filter(name => body.files.some(f => f.filename === name)));
     } catch (loadError) {
       setError(loadError.message || "Could not connect to the server.");
@@ -98,7 +98,7 @@ function ServerDataPage() {
     );
   };
 
-  const examOptions = [...new Set(["JKSSB JA", "JKSSB Constable", "JKSSB FAA", ...files.flatMap(f => Array.isArray(f.metadata?.exams) ? f.metadata.exams : [])])];
+  const examOptions = [...new Set(["JKSSB JA", "JKSSB Constable", "JKSSB FAA", ...files.flatMap(f => Array.isArray(f.metadata?.exams) ? f.metadata.exams : [])])].filter(e=>!files[0]?.disabledExams?.includes(e));
   const examChoices = [{ value: "all", label: "All Exams", icon: "layers" },
     ...examOptions.map(name => ({ value: name, label: name, icon: name === "JKSSB Constable" ? "shield" : name === "JKSSB FAA" ? "calculator" : "file" }))];
   const selectExam = value => {
@@ -158,7 +158,7 @@ function ServerDataPage() {
   const keys = folderKeys(tree);
   const allOpen = keys.length > 0 && keys.every(key => opened.has(key));
   const renderTree = (node, prefix = []) => <>
-    {[...node.children].sort(([a],[b]) => compareTopicNames(a,b,prefix)).map(([name, child]) => {
+    {[...node.children].sort(([a],[b]) => compareTopicNames(a,b,prefix,files[0]?.folderOrder)).map(([name, child]) => {
       const parts = [...prefix, name];
       const key = JSON.stringify(parts);
       const expanded = opened.has(key) || isSearching;

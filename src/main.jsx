@@ -4,9 +4,12 @@ import App from './App';
 import './style.css';
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(
-  <App />
-);
+if (window.location.pathname === '/admin') {
+  const Panel = React.lazy(() => import('./admin/Panel'));
+  root.render(<React.Suspense fallback={<p>Loading…</p>}><Panel /></React.Suspense>);
+} else {
+  root.render(<App />);
+}
 
 // Update the app shell without clearing IndexedDB or interrupting a running quiz.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {

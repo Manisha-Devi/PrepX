@@ -48,10 +48,10 @@ function DashboardIcon({ name, className = "" }) {
 export default function AspirantHome(){
  const navigate=useNavigate(),[files,setFiles]=useState([]),[user,setUser]=useState(null),[dark,setDark]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(""),[exam,setExam]=useState("JKSSB JA"),[search,setSearch]=useState(""),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0),[opened,setOpened]=useState(()=>new Set());
  useEffect(()=>{let active=true;const owner=aspirantToken();if(!owner){navigate("/login",{replace:true});return;}setLoading(true);setError("");
- Promise.all([studyRequest("me",undefined,owner),studyRequest("settings",undefined,owner),loadQuestionBank(base).then(d=>d.files)]).then(([u,s,f])=>{if(active&&aspirantToken()===owner){setUser(u.user);setDark(!!s.settings.dark);setFiles(f);setSelected(old=>old.filter(id=>f.some(x=>x.filename===id)));}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[navigate,refresh]);
+ Promise.all([studyRequest("me",undefined,owner),studyRequest("settings",undefined,owner),loadQuestionBank(base).then(d=>d.files)]).then(([u,s,f])=>{if(active&&aspirantToken()===owner){setUser(u.user);setDark(!!s.settings.dark);setFiles(f);if(f[0]?.defaultExam)setExam(f[0].defaultExam);setSelected(old=>old.filter(id=>f.some(x=>x.filename===id)));}}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[navigate,refresh]);
  const [examDropdownOpen,setExamDropdownOpen]=useState(false);
  const examDropdownRef=useRef(null),examTriggerRef=useRef(null),examRadioRefs=useRef([]);
-  const examOptions = [...new Set(["JKSSB JA", "JKSSB Constable", "JKSSB FAA", ...files.flatMap(f => Array.isArray(f.metadata?.exams) ? f.metadata.exams : [])])];
+  const examOptions = [...new Set(["JKSSB JA", "JKSSB Constable", "JKSSB FAA", ...files.flatMap(f => Array.isArray(f.metadata?.exams) ? f.metadata.exams : [])])].filter(e=>!files[0]?.disabledExams?.includes(e));
   const examChoices = [{ value: "all", label: "All Exams", icon: "layers" },
     ...examOptions.map(name => ({ value: name, label: name, icon: name === "JKSSB Constable" ? "shield" : name === "JKSSB FAA" ? "calculator" : "file" }))];
   const selectExam = value => {
@@ -85,7 +85,7 @@ export default function AspirantHome(){
  const tree=buildTree(visible),keys=folderKeys(tree),isSearching=terms.length>0;
  const allOpen=keys.length>0&&keys.every(k=>opened.has(k));
  const renderTree=(node,prefix=[]) => <>
-  {[...node.children].sort(([a],[b])=>compareTopicNames(a,b,prefix)).map(([name,child])=>{
+  {[...node.children].sort(([a],[b])=>compareTopicNames(a,b,prefix,files[0]?.folderOrder)).map(([name,child])=>{
    const parts=[...prefix,name],key=JSON.stringify(parts),expanded=isSearching||opened.has(key);
    return <div className={"vn-home-subject "+(expanded?"expanded":"")} key={key}>
     <button type="button" className="vn-home-folder-button" aria-expanded={expanded} onClick={()=>setOpened(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}><AspirantIcon name={expanded?"folderOpen":"folder"} size={23}/><b>{name}</b><small className="vn-home-folder-count" title="Total MCQs">{child.total.toLocaleString("en-IN")}</small><AspirantIcon name="arrow" size={17}/></button>

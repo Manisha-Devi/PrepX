@@ -9,6 +9,10 @@ export async function loadQuestionBank(base){
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||"Could not load question bank");
    if(!Array.isArray(data.files))throw new Error("Invalid question bank response");
+   if(data.preferences&&data.files.length){
+    const {order,defaultExam,disabled}=data.preferences;
+    Object.assign(data.files[0],{folderOrder:order,defaultExam,disabledExams:disabled});
+   }
    return data;
   })();
   requests.set(url,promise);
