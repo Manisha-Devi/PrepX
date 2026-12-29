@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$RELEASE_BRANCH" in
-            main) source=v2-frontend; workflow=v2-frontend-regression.yml ;;
+            main) source=v3-frontend; workflow=v2-frontend-regression.yml ;;
             server) source=v2-backend; workflow=v2-backend-regression.yml ;;
             *) exit 1 ;;
           esac
