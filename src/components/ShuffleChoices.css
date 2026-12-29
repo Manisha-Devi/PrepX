@@ -1,6 +1,50 @@
-.prepx-shuffle-choices{display:grid;grid-template-columns:1fr;gap:4px;width:max-content;max-width:100%;text-align:left}
-.prepx-shuffle-choice{display:flex!important;align-items:center;gap:6px;min-height:28px;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer;margin:0;color:inherit}
-.prepx-shuffle-choice input[type=checkbox]{position:static!important;display:block!important;opacity:1!important;appearance:auto!important;accent-color:currentColor;width:17px!important;height:17px!important;min-width:17px!important;margin:0!important;cursor:pointer}
-.prepx-shuffle-choice input:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.section-page .quiz-config-bar .config-shuffle .prepx-shuffle-choices{margin-inline:auto}
+/* Independent selectable tiles; native checkboxes retain keyboard and screen-reader support. */
+.prepx-shuffle-choices{
+  --choice-bg:#fff; --choice-ink:#92400e; --choice-edge:#e3b981;
+  --choice-selected:#a65319; --choice-selected-ink:#fff;
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,56px),1fr));
+  gap:5px; width:100%; max-width:220px; min-width:0; margin-inline:auto;
+}
+.prepx-shuffle-choice{
+  position:relative; display:block!important; min-width:0; margin:0;
+  cursor:pointer; text-align:center;
+}
+.prepx-shuffle-choice input[type=checkbox]{
+  position:absolute!important; inset:0!important; z-index:1;
+  display:block!important; opacity:0!important; appearance:none!important;
+  width:100%!important; height:100%!important; min-width:0!important;
+  min-height:0!important; margin:0!important; padding:0!important;
+  border:0!important; cursor:pointer;
+}
+.prepx-shuffle-tile{
+  box-sizing:border-box; width:100%; min-height:80px; min-width:0;
+  display:flex; flex-direction:column; justify-content:center; align-items:center;
+  gap:5px; padding:8px 2px; border:1px solid var(--choice-edge);
+  border-radius:9px; background:var(--choice-bg); color:var(--choice-ink);
+  transition:background-color .16s ease,color .16s ease,border-color .16s ease;
+}
+.prepx-shuffle-tile-label{max-width:100%;font-size:clamp(10px,2.9vw,12px);font-weight:650;line-height:1.2;letter-spacing:-.1px}
+.prepx-shuffle-tile-icon{display:block;width:21px;height:21px;flex:none}
+.prepx-shuffle-indicator{display:block;width:16px;height:16px;flex:none}
+.prepx-shuffle-choice input:checked + .prepx-shuffle-tile{
+  background:var(--choice-selected); color:var(--choice-selected-ink); border-color:var(--choice-selected);
+}
+.prepx-shuffle-choice input:focus-visible + .prepx-shuffle-tile{
+  outline:2px solid var(--choice-ink); outline-offset:2px;
+}
+@media(hover:hover){.prepx-shuffle-choice:hover .prepx-shuffle-tile{border-color:var(--choice-ink)}}
+@media(prefers-reduced-motion:reduce){.prepx-shuffle-tile{transition:none}}
+.section-page.dark-mode .prepx-shuffle-choices{
+  --choice-bg:#3b2c23; --choice-ink:#fed7aa; --choice-edge:#9a6944;
+  --choice-selected:#bd651f;
+}
+.sd.vn-mock .prepx-shuffle-choices{
+  --choice-ink:#5144bb; --choice-edge:#cfc4f6; --choice-selected:#6355ca;
+}
+.sd.vn-mock.sd-dark .prepx-shuffle-choices{
+  --choice-bg:#332a49; --choice-ink:#ddd6fe; --choice-edge:#7864a2;
+  --choice-selected:#6355ca;
+}
 .sd.vn-mock .vn-mock-config-grid .vn-mock-shuffle-card:has(input:checked){border-color:currentColor}
+.sd.vn-mock .vn-mock-config-grid .vn-mock-shuffle-card .vn-mock-config-card-top{justify-content:center}
+.sd.vn-mock .vn-mock-config-grid .vn-mock-shuffle-card .vn-mock-config-label{text-align:center}

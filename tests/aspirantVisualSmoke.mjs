@@ -14,6 +14,14 @@ const settings=dark=>({practice:true,drawing:false,shuffle:true,retry:false,dark
 const study={history:[result],activeExams:[mock],bookmarks:[],wrongQuestions:[]};
 const headers={"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"authorization,content-type"};
 await fs.mkdir("visual-smoke",{recursive:true});
+const assertShuffleTiles=async(page)=>{
+ const group=page.getByRole("group",{name:"Shuffle",exact:true});
+ assert.equal(await group.locator(".prepx-shuffle-tile").count(),2);
+ const sizes=await group.locator(".prepx-shuffle-tile").evaluateAll(tiles=>tiles.map(tile=>({width:tile.clientWidth,height:tile.clientHeight,scrollWidth:tile.scrollWidth,label:tile.querySelector(".prepx-shuffle-tile-label").textContent,icons:tile.querySelectorAll("svg").length})));
+ assert.deepEqual(sizes.map(x=>x.label),["Questions","Options"]);
+ assert.ok(sizes.every(x=>x.width>=44&&x.height>=44&&x.scrollWidth<=x.width+1&&x.icons===2),"Both shuffle tiles must fit and retain icons and tap targets");
+};
+
 try{
  // Open a true version-4 IndexedDB and legacy login marker, then boot the new bundle.
  const upgradedContext=await browser.newContext({ignoreHTTPSErrors:true});
@@ -144,6 +152,7 @@ try{
   assert.ok(await page.locator(".config-practice input").isChecked());
   const questionShuffle=page.getByRole("checkbox",{name:"Shuffle Questions"}),optionShuffle=page.getByRole("checkbox",{name:"Shuffle Options"});
   assert.equal(await questionShuffle.isChecked(),false);assert.equal(await optionShuffle.isChecked(),false);
+  await assertShuffleTiles(page);
   await optionShuffle.check();assert.equal(await questionShuffle.isChecked(),false);
   await questionShuffle.check();assert.ok(await optionShuffle.isChecked());
   await questionShuffle.uncheck();assert.ok(await optionShuffle.isChecked());
@@ -200,6 +209,7 @@ try{
     assert.ok(await start.isEnabled(),"Valid mock setup must allow start");
     const mockQuestions=page.getByRole("checkbox",{name:"Shuffle Questions"}),mockOptions=page.getByRole("checkbox",{name:"Shuffle Options"});
     assert.equal(await mockQuestions.isChecked(),false);assert.equal(await mockOptions.isChecked(),false);
+    await assertShuffleTiles(page);
     await mockQuestions.check();assert.equal(await mockOptions.isChecked(),false);
     await mockOptions.check();assert.ok(await mockQuestions.isChecked());
     await mockOptions.uncheck();assert.ok(await mockQuestions.isChecked());
