@@ -21,10 +21,15 @@ test("PrepX web and PWA metadata match the central public brand",async()=>{
  }
  for(const n of [192,512])assert.ok(manifest.icons.some(icon=>icon.sizes===`${n}x${n}`&&icon.type==="image/png"));
 });
-test("rebrand recognizes legacy session key and preserves API endpoints",async()=>{
+test("rebrand recognizes legacy session key and uses the renamed API origin",async()=>{
  const session=await read("src/services/aspirantStudyApi.js"),proxy=await read("vite.config.js"),gateway=await read("functions/api/auth/[[path]].js");
  assert.ok(session.includes("prepx.aspirant.session"));
  assert.ok(session.includes("vidyaneer.student.session"));
- assert.ok(proxy.includes("https://vidyaneer.onvoroa.com"));
- assert.ok(gateway.includes("https://vidyaneer.onvoroa.com"));
+ assert.ok(proxy.includes("https://prepx.onvoroa.com"));
+ assert.ok(gateway.includes("https://prepx.onvoroa.com"));
+ for(const file of ["public/_headers","src/pages/AspirantHome.jsx","src/pages/ServerDataPage.jsx","src/pages/MockTestSetup.jsx","src/pages/SectionSetupPage.jsx"]){
+  const source=await read(file);
+  assert.ok(source.includes("https://prepx.onvoroa.com"),file);
+  assert.ok(!source.includes("https://vidyaneer.onvoroa.com"),file);
+ }
 });

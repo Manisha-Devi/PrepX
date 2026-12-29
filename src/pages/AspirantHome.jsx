@@ -11,7 +11,7 @@ import {AspirantHeader} from "../components/AspirantNavigation";
 import dataManager from "../utils/dataManager";
 import "./AspirantDashboard.css";
 import "./AspirantHome.css";
-const base=(import.meta.env.VITE_API_BASE_URL||"https://vidyaneer.onvoroa.com").replace(/\/+$/,"");
+const base=(import.meta.env.VITE_API_BASE_URL||"https://prepx.onvoroa.com").replace(/\/+$/,"");
 const title=f=>f.metadata?.title||f.filename;
 const indexOf=f=>{
  const parts=Array.isArray(f.metadata?.index)?f.metadata.index.filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()):[];

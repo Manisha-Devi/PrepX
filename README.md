@@ -13,7 +13,7 @@ npm run dev
 The frontend runs on port `5000`. To create a production build, use
 `npm run build`; use `npm run preview` to preview that build.
 
-The Vite development and preview servers proxy /api to https://vidyaneer.onvoroa.com. Replit starts only the frontend; the backend remains on the server branch and is deployed separately.
+The Vite development and preview servers proxy /api to https://prepx.onvoroa.com. Replit starts only the frontend; the backend remains on the server branch and is deployed separately.
 
 For static-only hosting, configure a same-origin /api reverse proxy to the same backend. The Vite proxy requires a running Vite server. Verify the remote /api/health endpoint before deployment.
 
@@ -25,7 +25,7 @@ This checkpoint records the existing source baseline only; production build, reg
 
 ## Phase 3 security deployment
 
-Deploy backend cookie support before frontend. Cloudflare Pages must build this repository with `functions/api/auth/[[path]].js` enabled; auth calls now go through same-origin `/api/auth/*`. `AUTH_API_ORIGIN` is optional server-side Pages variable (default https://vidyaneer.onvoroa.com). Public question bank continues using VITE_API_BASE_URL; if customized, add its exact origin to `public/_headers` CSP connect-src. HTTPS required; Secure, HttpOnly, SameSite=Strict cookie contains session credential; browser storage holds only non-secret session ID. Legacy sessions upgrade on startup while online; prior local quiz fingerprint is preserved. Old clients remain bearer-compatible until their sessions upgrade or expire. No database migration needed. Proxy deployment and hosting rate-limit behavior require live verification. Third-party scripts removed; KaTeX remains local. Rich question HTML is reconstructed with a tag/attribute/CSS allowlist; scripts, forms, event handlers and external image URLs are removed. Local data images and common formatting remain supported.
+Deploy backend cookie support before frontend. Cloudflare Pages must build this repository with `functions/api/auth/[[path]].js` enabled; auth calls now go through same-origin `/api/auth/*`. `AUTH_API_ORIGIN` is optional server-side Pages variable (default https://prepx.onvoroa.com). Public question bank continues using VITE_API_BASE_URL; if customized, add its exact origin to `public/_headers` CSP connect-src. HTTPS required; Secure, HttpOnly, SameSite=Strict cookie contains session credential; browser storage holds only non-secret session ID. Legacy sessions upgrade on startup while online; prior local quiz fingerprint is preserved. Old clients remain bearer-compatible until their sessions upgrade or expire. No database migration needed. Proxy deployment and hosting rate-limit behavior require live verification. Third-party scripts removed; KaTeX remains local. Rich question HTML is reconstructed with a tag/attribute/CSS allowlist; scripts, forms, event handlers and external image URLs are removed. Local data images and common formatting remain supported.
 
 For production hosting, verify backend sees distinct trusted client IPs through the Pages gateway before broad rollout; never enable arbitrary forwarded-IP trust. If a gateway/host shares a socket IP, Phase 2 per-IP limits may throttle unrelated aspirants. The gateway is intentionally same-origin only; direct old-client API remains available during transition. Current legacy session migration is best-effort on online app startup; if offline, reopen online before cloud sync. CSP allows existing inline styles, not inline scripts. No remote arbitrary image links are permitted.
 
@@ -64,3 +64,6 @@ Public React branding is centralized in `src/brand.js`; HTML/PWA metadata and ic
 
 ### Aspirant terminology migration
 Components, navigation, and signed-in setup use Aspirant and `/sections?mode=aspirant`. Legacy setup URLs redirect to the new mode without dropping additional query parameters. The session marker is migrated to `prepx.aspirant.session`. IndexedDB version 5 atomically renames legacy account quiz identity fields and pending/submission/conflict journals without deleting stores or questions. A conflicting record aborts the upgrade instead of overwriting data. An older version-4 bundle cannot open a version-5 database; rollbacks must first use a compatible IndexedDB version. The account API routes and server storage origin remain unchanged.
+
+### PrepX backend hostname migration
+Use `https://prepx.onvoroa.com` for the API. In Cloudflare Pages production settings, update any existing `VITE_API_BASE_URL` and `AUTH_API_ORIGIN` overrides to this exact origin, then redeploy. The defaults and CSP use the new host.

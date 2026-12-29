@@ -6,7 +6,7 @@ const previewHeaders=Object.fromEntries(readFileSync(new URL("./public/_headers"
 // https://vite.dev/config/
 const apiProxy = {
   "/api": {
-    target: "https://vidyaneer.onvoroa.com",
+    target: "https://prepx.onvoroa.com",
     changeOrigin: true,
     secure: true,
   },

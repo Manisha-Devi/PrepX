@@ -11,7 +11,7 @@ export async function onRequest({request,env}){
  if(!/^\/api\/auth\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?$/.test(url.pathname))return fail(404,"Unknown authentication route.");
  let upstream;
  try{
-  const target=new URL(env?.AUTH_API_ORIGIN||"https://vidyaneer.onvoroa.com");
+  const target=new URL(env?.AUTH_API_ORIGIN||"https://prepx.onvoroa.com");
   if(target.protocol!=="https:"||target.username||target.password||target.pathname!=="/"||target.search||target.hash||target.origin===url.origin)throw Error("Invalid origin");
   upstream=new URL(url.pathname+url.search,target.origin);
  }catch{return fail(503,"Auth gateway not configured.");}

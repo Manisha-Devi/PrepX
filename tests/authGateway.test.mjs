@@ -5,7 +5,7 @@ test("same-origin gateway rejects CSRF and forwards only intended auth credentia
  const real=globalThis.fetch;
  let calls=0;const trace="12345678-1234-4123-8123-123456789abc";
  globalThis.fetch=async(url,opts)=>{
-  calls++;assert.equal(String(url),"https://vidyaneer.onvoroa.com/api/auth/me");
+  calls++;assert.equal(String(url),"https://prepx.onvoroa.com/api/auth/me");
   assert.equal(opts.headers.get("Cookie"),"__Secure-vn_session="+"a".repeat(64));
   assert.equal(opts.headers.get("Authorization"),null);assert.equal(opts.headers.get("X-Request-ID"),null);assert.equal(opts.redirect,"manual");
   return new Response(JSON.stringify({ok:true}),{headers:{"Content-Type":"application/json","X-Request-ID":calls===1?trace:"untrusted-value","Set-Cookie":"__Secure-vn_session=test; HttpOnly; Secure; SameSite=Strict; Path=/api/auth"}});

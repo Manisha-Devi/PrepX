@@ -10,7 +10,7 @@ import useOfflineStorage from "../hooks/useOfflineStorage";
 import dataManager from "../utils/dataManager";
 import dashboardCss from "../styles/ServerDataPage.css?inline";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://vidyaneer.onvoroa.com").replace(/\/+$/, "");
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://prepx.onvoroa.com").replace(/\/+$/, "");
 
 const dashboardGlyphs = {
   cap: <><path d="m2 10 10-5 10 5-10 5-10-5Zm4 2v5c4 3 8 3 12 0v-5M22 10v6"/></>,
