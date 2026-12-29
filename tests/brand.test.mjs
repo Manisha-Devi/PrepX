@@ -19,6 +19,16 @@ test("PrepX web and PWA metadata match the central public brand",async()=>{
   assert.equal(bytes.readUInt32BE(16),n);
   assert.equal(bytes.readUInt32BE(20),n);
  }
+ const wordmark=await fs.readFile(new URL("../src/assets/prepx-wordmark.webp",import.meta.url));
+ assert.equal(wordmark.subarray(0,4).toString(),"RIFF");
+ assert.equal(wordmark.subarray(8,12).toString(),"WEBP");
+ const mark=await fs.readFile(new URL("../src/assets/prepx-mark.png",import.meta.url));
+ assert.equal(mark.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+ assert.equal(mark.readUInt32BE(16),128);
+ assert.equal(mark.readUInt32BE(20),128);
+ const brandComponent=await read("src/components/BrandMark.jsx");
+ assert.ok(brandComponent.includes("prepx-wordmark.webp"));
+ assert.ok(brandComponent.includes("prepx-mark.png"));
  for(const n of [192,512])assert.ok(manifest.icons.some(icon=>icon.sizes===`${n}x${n}`&&icon.type==="image/png"));
 });
 test("rebrand recognizes legacy session key and uses the renamed API origin",async()=>{

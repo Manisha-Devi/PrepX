@@ -36,6 +36,9 @@ try{
   });
   await page.goto(origin+"/login");
   await page.getByRole("heading",{name:"PrepX",exact:true}).waitFor();
+  const logo=page.getByRole("heading",{name:"PrepX",exact:true}).getByRole("img",{name:"PrepX"});
+  await logo.waitFor({state:"visible"});
+  assert.ok(await logo.evaluate(async img=>{await img.decode();return img.naturalWidth>0;}),"Approved logo must load in sign-in view");
   const saved=await page.evaluate(async()=>{const db=await new Promise((resolve,reject)=>{const r=indexedDB.open("quizDatabase",5);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});const tx=db.transaction("examData","readonly"),store=tx.objectStore("examData"),records=await new Promise((resolve,reject)=>{const r=store.getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});db.close();return {records,marker:localStorage.getItem("prepx.aspirant.session"),oldMarker:localStorage.getItem("vidyaneer.student.session")};});
   const records=Object.fromEntries(saved.records.map(r=>[r.id,r.data]));
   assert.equal(saved.marker,"cookie:"+"c".repeat(64));assert.equal(saved.oldMarker,null);

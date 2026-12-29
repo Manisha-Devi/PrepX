@@ -1,4 +1,4 @@
-const CACHE_NAME = "quiz-app-v3-prepx-aspirant";
+const CACHE_NAME = "quiz-app-v3-prepx-aspirant-brand7b";
 const SHELL = "/";
 const isAsset = url => url.origin === self.location.origin && url.pathname.startsWith("/assets/");
 const isValid = (response, url, destination = "") => {

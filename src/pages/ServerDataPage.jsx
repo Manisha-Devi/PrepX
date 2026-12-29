@@ -1,5 +1,4 @@
-import {brand} from "../brand";
-import BrandMark from "../components/BrandMark";
+import {BrandLogo} from "../components/BrandMark";
 import {compareTopicNames} from "../utils/topicOrdering";
 import {LoadingState,ErrorState,EmptyState} from "../components/UiFeedback";
 import {loadQuestionBank} from "../services/publicQuestionApi";
@@ -224,7 +223,7 @@ function ServerDataPage() {
         libraryTitle="Open Upload Files"
       />
       <section className="server-data-panel vn-exam-panel">
-        <h1><BrandMark size={30}/> {brand.name}</h1>
+        <h1><BrandLogo width={152}/></h1>
         <p className="vn-eyebrow">EXAM PREPARATION</p>
         <label className="vn-exam-label" id="vn-exam-label" htmlFor="vn-exam">Select Exam</label>
         <div className="vn-exam-dropdown" ref={examDropdownRef} onKeyDown={examDropdownKey} onBlur={event => {
