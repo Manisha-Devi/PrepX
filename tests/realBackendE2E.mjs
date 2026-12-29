@@ -160,7 +160,11 @@ try{
   await page.locator(".section-card").first().waitFor();
   const sections=page.locator(".section-card");
   assert.equal(await sections.count(),2);
-  for(const card of await sections.all())await card.getByRole("checkbox",{name:"Question Range",exact:true}).check();
+  for(const card of await sections.all()){
+   const range=card.locator(".shuffle-checkbox");
+   await range.click();
+   assert.ok(await range.locator("input").isChecked());
+  }
   await page.getByRole("checkbox",{name:"Shuffle Questions",exact:true}).check();
   assert.equal(await page.getByRole("checkbox",{name:"Shuffle Options",exact:true}).isChecked(),false);
   const selected=page.waitForResponse(res=>res.url().endsWith("/api/question-bank/select")&&res.status()===200);
