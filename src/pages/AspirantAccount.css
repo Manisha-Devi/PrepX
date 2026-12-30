@@ -55,3 +55,6 @@
 .vn-auth footer{color:var(--auth-muted);font-size:11px;padding:13px 0 0}
 .vn-auth-message{overflow-wrap:anywhere;background:var(--auth-tabs);color:var(--auth-title);border:1px solid var(--auth-edge);padding:10px 12px;border-radius:9px;margin:12px 0 0;font-size:13px}
 @media(max-width:360px){.vn-account.vn-auth{padding-inline:9px}.vn-auth .vn-panel{padding-inline:14px}.vn-auth .vn-brand{padding-block:20px 18px}.vn-auth .vn-options{font-size:12px}}
+.vn-profile .vn-panel summary .vn-cloud-used{margin-left:auto;white-space:nowrap;color:#6136bd;background:#f1ebff;border-radius:9px;padding:3px 9px;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.vn-profile.vn-dark .vn-cloud-used{color:#ddd0ff!important;background:#39275d!important}
+.vn-profile .vn-panel details summary:has(.vn-cloud-used)::after{margin-left:0}

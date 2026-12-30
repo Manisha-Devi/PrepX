@@ -7,7 +7,7 @@ const question={questionId:qid,question:"<b>Which number is even?</b> $2+2$ <img
 const quizSettings={practiceMode:true,quizTime:10,retryMode:false,enableDrawing:false,shuffleAnswerOptions:true};
 const result={attemptId:"visual-attempt",mode:"practice",quizSettings,completedAt:now,total:10,answered:9,correct:6,wrong:3,skipped:1,accuracy:66.67,scorePercent:60,scoreVerified:true,breakdown:[{subject:"Mathematics",topic:"Numbers",total:10,correct:6,wrong:3,skipped:1}],difficulty:[{level:"Easy",total:10,correct:6,wrong:3,skipped:1}]};
 const mock={attemptId:"visual-mock",mode:"mock",questionIds:[qid],answers:[null],reviewFlags:[false],updatedAt:now,deadline:now+1200000,pausedAt:now,remainingMs:1200000};
-const user={id:"visual-user",name:"Sample Aspirant",email:"aspirant@example.test",verified:true};
+const user={storageBytes:4500000000,id:"visual-user",name:"Sample Aspirant",email:"aspirant@example.test",verified:true};
 const imageData="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHVQAAAAASUVORK5CYII=";
 const sessionId="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",cookieValue="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const settings=dark=>({practice:true,drawing:false,shuffle:true,retry:false,dark,bold:false});
@@ -200,6 +200,7 @@ try{
    await page.goto("https://127.0.0.1:4173"+path);
    await page.locator(selector).first().waitFor({state:"visible",timeout:15000});
    assert.ok((await page.locator(selector).first().innerText()).includes(expected),path+" missing "+expected);
+   if(path==="/profile")assert.equal(await page.locator(".vn-cloud-used").innerText(),"4.5 GB");
    if(dark&&["/login","/signup"].includes(path))await page.getByRole("button",{name:"Toggle theme"}).click();
    if(path==="/mock-test"){
     const next=page.getByRole("button",{name:"Next",exact:true});

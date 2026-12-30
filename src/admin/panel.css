@@ -189,3 +189,4 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 .px-admin dialog .remove{background:#bc3444}
 .px-admin .px-people .px-person>span{min-width:0}
 .px-admin .px-line .px-upload:focus-within{outline:3px solid #9784ff91}
+.px-admin .px-people .px-person small.px-cloud-used{display:block;margin-top:3px;font-size:12px;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}

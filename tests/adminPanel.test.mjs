@@ -20,10 +20,10 @@ test("only /admin loads the isolated panel, no public navigation or signup",asyn
   assert.match(login,/Admin sign in/);
   assert.match(login,/type="password"/);
   assert.doesNotMatch(login,/signup|register|@|Dashboard/i);
-  const data={catalog:{},files:[{filename:"Algebra",metadata:{index:["Math"]},questionCount:12}],storage:{total:1e9,free:1e7},users:[{id:"one",name:"Example",email:"user@example.test",attempts:[],devices:[],createdAt:Date.now()}]};
+  const data={catalog:{},files:[{filename:"Algebra",metadata:{index:["Math"]},questionCount:12}],storage:{total:1e9,free:1e7},users:[{id:"one",storageBytes:4500000000,name:"Example",email:"user@example.test",attempts:[],devices:[],createdAt:Date.now()}]};
   for(const [component,label] of [[Dashboard,"Total questions"],[Aspirants,"Example"],[Banks,"Algebra"],[Folders,"Math"]]){
    const html=renderToStaticMarkup(React.createElement(component,data));
-   assert.ok(html.includes(label));
+   assert.ok(html.includes(label));if(component===Aspirants)assert.match(html,/Cloud storage · 4[.]5 GB</);
   }
  }finally{await vite.close();}
 });
@@ -48,4 +48,9 @@ test("admin views render activity, compact navigation, pagination and confirmati
   assert.match(shell,/Switch theme/);
   assert.match(render(Decision,{title:"New folder",label:"Folder path"}),/Folder path/);
  }finally{await vite.close();}
+});
+
+test("cloud usage shows just the measured value and unit",async()=>{
+ const {cloudStorage}=await import("../src/utils/cloudStorage.js");
+ assert.deepEqual([0,432,4096,1550000,4000000000,undefined].map(cloudStorage),["0 B","432 B","4.1 KB","1.55 MB","4 GB","—"]);
 });

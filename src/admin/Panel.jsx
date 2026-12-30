@@ -1,3 +1,4 @@
+import {cloudStorage} from "../utils/cloudStorage.js";
 import {Decision,I,Login,Dashboard,Frame} from "./Workspace";
 export {Dashboard};
 import React,{useState,useEffect} from "react";
@@ -63,7 +64,7 @@ export function Aspirants({ask,users,save,run}){
  <select value={status} aria-label="Account status" onChange={e=>{filter(e.target.value);move(0);}}>{["All","Enabled","Blocked"].map(v=><option key={v} value={v}>{v==="All"?"All accounts":v}</option>)}</select></div>
  <div className="px-people px-head"><span>Aspirant</span><span>Status</span><span>Attempts</span><span>Joined</span></div>
  {list.slice(n*12,n*12+12).map(u=><details key={u.id}><summary className="px-people">
- <span className="px-person"><i>{u.name?.[0]}</i><span><b>{u.name}</b><small>{u.email}</small></span></span>
+ <span className="px-person"><i>{u.name?.[0]}</i><span><b>{u.name}</b><small>{u.email}</small><small className="px-cloud-used">Cloud storage · {cloudStorage(u.storageBytes)}</small></span></span>
  <span className={"px-badge"+(u.blocked?" bad":u.verified?"":" muted")}>{u.blocked?"Blocked":u.verified?"Verified":"Unverified"}</span>
  <span>{u.attempts.length}</span><span>{new Date(u.createdAt).toLocaleDateString("en-IN")}</span><I name="next" size={16}/></summary>
  <div className="px-detail">
