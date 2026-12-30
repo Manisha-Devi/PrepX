@@ -68,11 +68,11 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 .px-admin .px-tabs button{color:var(--muted);border:none;min-height:32px;padding:6px 12px;border-radius:7px}
 .px-admin button[aria-pressed=true]{color:var(--accent);background:var(--soft)}
 .px-admin article{border:1px solid var(--line);border-radius:17px;padding:var(--gap);background:var(--paper);box-shadow:0 3px 7px #1c225504;margin:0 0 var(--gap)}
-.px-admin .px-metrics,.px-admin .px-charts,.px-admin .px-editor{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.px-admin .px-metrics,.px-admin .px-charts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
 .px-admin .px-metrics article{display:flex;align-items:center;gap:13px;color:var(--muted);font-size:13px;font-weight:550}
 .px-admin i{display:inline-grid;place-items:center;width:39px;height:39px;background:var(--soft);color:var(--accent);border-radius:12px;flex:none;font-weight:700;font-style:normal;text-transform:uppercase}
 .px-admin .px-metrics i{width:44px;height:44px}
-.px-admin .px-metrics article:nth-child(2) i,.px-admin .px-badge,.px-admin .px-preview .correct{background:var(--mint);color:var(--good)}
+.px-admin .px-metrics article:nth-child(2) i,.px-admin .px-badge{background:var(--mint);color:var(--good)}
 .px-admin .px-metrics article:nth-child(3) i{background:#fff0d9;color:#af6200}
 .px-admin .px-metrics article:nth-child(4) i{background:#e5f1ff;color:#2666d5}
 .px-admin .px-metrics strong{display:block;color:var(--ink);margin-top:5px;font-size:27px;letter-spacing:-.04em}
@@ -103,10 +103,7 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 .px-admin .px-badge.muted{background:var(--soft);color:var(--accent)}
 .px-admin .px-upload{margin:0;position:relative;overflow:hidden}
 .px-admin .px-upload input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
-.px-admin .px-editor{grid-template-columns:1.25fr 1fr;align-items:start}
-.px-admin .px-preview{position:sticky;top:20px;max-height:90dvh;overflow:auto}
-.px-admin .px-preview p{border-radius:11px;background:var(--bg);padding:12px;display:flex;gap:10px;margin-bottom:8px}
-.px-admin .px-preview h2,.px-admin .pa-file b,.px-admin .px-location,.px-admin .px-default{display:flex;align-items:center;gap:10px}
+.px-admin .pa-file b,.px-admin .px-location,.px-admin .px-default{display:flex;align-items:center;gap:10px}
 .px-admin .px-editor :is(input:not([type=radio]),textarea,select){display:block;font-weight:400;width:100%;font-size:14px;margin:6px 0}
 .px-admin .px-editor .pa-row{margin:12px 0}
 .px-admin .px-editor .pa-row :is(select,input:not([type=radio])){flex:1 1 150px;margin:0}
@@ -154,8 +151,7 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
  .px-admin .px-entry form p{margin-bottom:22px;font-size:13px}
  .px-admin .px-entry label{margin-top:15px}
  .px-admin .px-entry .primary{margin:22px 0 14px}
- .px-admin .px-charts,.px-admin .px-editor{grid-template-columns:100%;gap:0}
- .px-admin .px-preview{position:static;max-height:none}
+ .px-admin .px-charts{grid-template-columns:100%;gap:0}
  .px-admin .px-work{padding-inline:14px}
  .px-admin .px-metrics{gap:10px;margin-bottom:14px}
  .px-admin .px-metrics article{flex-direction:column;align-items:start;font-size:12px;gap:8px;margin-bottom:0}
@@ -190,3 +186,13 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 .px-admin .px-people .px-person>span{min-width:0}
 .px-admin .px-line .px-upload:focus-within{outline:3px solid #9784ff91}
 .px-admin .px-people .px-person small.px-cloud-used{display:block;margin-top:3px;font-size:12px;font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+.px-admin .px-editor{max-width:860px;margin:16px auto}
+.px-admin .px-editor summary{cursor:pointer;font-weight:650;padding:10px 0}
+.px-admin .px-editor details{margin-bottom:12px}
+.px-admin .px-pager-mcq{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.px-admin .px-pager-mcq button{width:44px;height:44px;padding:0;font-size:21px;color:var(--accent)}
+.px-admin .px-editor .px-card-view{background:transparent!important;min-height:0!important;overflow:visible;touch-action:pan-y pinch-zoom}
+.px-admin .px-card-view .question-card .status-badge{display:none}
+.px-admin .px-card-view .question-card img{max-width:100%;height:auto}
+.px-admin .px-card-view .question-card .question-header{border-radius:12px 12px 0 0}
+.px-admin .px-card-view .question-card .status-badges button{color:var(--accent);background:var(--soft);min-height:34px;padding:5px 14px}
