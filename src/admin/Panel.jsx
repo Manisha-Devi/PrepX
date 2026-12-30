@@ -15,9 +15,11 @@ const exams=files=>[...new Set(["JKSSB JA","JKSSB Constable","JKSSB FAA",...file
 const base=(import.meta.env.VITE_API_BASE_URL||railwayOrigin).replace(/\/+$/,"")+"/api/panel/";
 export default function Panel(){
  const [token,setToken]=useState(""),[data,setData]=useState(null),[page,setPage]=useState(0),[notice,message]=useState(""),[busy,lock]=useState(false),[night,theme]=useState(false);
+ const [editorTitle,setEditorTitle]=useState("");
+ const [bankKey,resetBank]=useState(0);
  const [decision,show]=useState(null);
  const ask=options=>new Promise(resolve=>show({...options,finish:value=>{show(null);resolve(value);}}));
- function clear(){show(null);setToken("");setData(null);setPage(0);}
+ function clear(){setEditorTitle("");show(null);setToken("");setData(null);setPage(0);}
  useEffect(()=>{
   if(!token)return;
   const timer=setTimeout(()=>{clear();message("Session expired. Sign in again.");},3600000);
@@ -38,15 +40,20 @@ export default function Panel(){
  const reload=async key=>setData(await api("summary",null,key));
  const save=async(route,body)=>{await api(route,body);await reload();message("Changes saved.");};
 
- const go=i=>{setPage(i);message("");window.scrollTo(0,0);};
+ const go=async i=>{
+  if(editorTitle){
+   if(!await ask({title:"Close editor?",detail:"Unpublished edits will be lost.",accept:"Close editor"}))return;
+   setEditorTitle("");resetBank(k=>k+1);
+  }
+  setPage(i);message("");window.scrollTo(0,0);};
  const Page=[Dashboard,Aspirants,Banks,Folders][page];
  return <div className={"px-admin"+(night?" night":"")}>
  {!token||!data?<Login {...{busy,notice}} submit={e=>{
   e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));
   run(async()=>{const r=await api("login",values);await reload(r.token);setToken(r.token);});
 
- }}/>:<Frame {...{sections,page,go,night,theme,busy,notice}} refresh={()=>run(()=>reload())} logout={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>
- <Page {...data} {...{run,api,save,message,reload,go,ask,night}}/></Frame>}
+ }}/>:<Frame {...{editorTitle,sections,page,go,night,theme,busy,notice}} refresh={()=>run(()=>reload())} logout={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>
+ <Page key={bankKey} setEditorTitle={setEditorTitle} {...data} {...{run,api,save,message,reload,go,ask,night}}/></Frame>}
  {decision&&<Decision {...decision}/>}
  </div>;
 }
@@ -85,8 +92,14 @@ export function Aspirants({ask,users,save,run}){
  {!list.length&&<p>No matching accounts.</p>}<Pager n={n} total={list.length} set={move}/></article>;
 }
 const empty=()=>({question:"",options:["","","",""],answer:0,level:0,explanation:""});
-export function Banks({ask,files,api,run,reload,message,catalog,night}){
- const [file,set]=useState(null),[i,pick]=useState(0),[q,search]=useState("");
+export function Banks({ask,files,api,run,reload,message,catalog,night,setEditorTitle}){
+ const [current,set]=useState(null),[snapshot,showVersion]=useState(null);
+ const [position,moveCurrent]=useState(0),[archivePosition,moveArchive]=useState(0);
+ const file=snapshot||current, i=snapshot?archivePosition:position, pick=snapshot?moveArchive:moveCurrent;
+ const [details,change]=useState(null);
+ const title=file?.filename||"";
+ useEffect(()=>{setEditorTitle?.(title)},[title,setEditorTitle]);
+ const [q,search]=useState("");
  // Use the original question object as the key so drafts survive navigation and deletions.
  const [drafts,setDrafts]=useState(()=>new Map());
  const begin=(original,added=false)=>setDrafts(prev=>new Map(prev).set(original,{value:original,added}));
@@ -107,9 +120,18 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
    if(next>=0&&next<items.length)pick(next);
   }
  };
- const open=async(name,version="")=>{
-  const result=await api("bank?"+new URLSearchParams({name,version}));
-  set({...result,filename:name,version});pick(0);setDrafts(new Map());
+ const open=async name=>{
+  const result=await api("bank?"+new URLSearchParams({name}));
+  set({...result,filename:name,sourceName:name});
+  showVersion(null);moveCurrent(0);setDrafts(new Map());change(null);
+ };
+ const switchVersion=version=>{
+  if(!version){showVersion(null);return;}
+  run(async()=>{
+   const data=await api("bank?"+new URLSearchParams({name:current.sourceName,version}));
+   moveArchive(0);
+   showVersion({...data,filename:data.filename||current.sourceName,version});
+  });
  };
  const items=file?.questions||[],original=items[i],m=file?.metadata||{};
  const draft=drafts.get(original),item=draft?.value??original;
@@ -131,7 +153,20 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
   message?.("Question saved in this draft. Use Validate & publish to update the server.");
   finish();
  };
- const meta=change=>set({...file,metadata:{...m,...change}});
+ const saved={name:title,title:m.title??title,exams:(m.exams||[]).join(", ")};
+ const fields=snapshot? saved : details||saved;
+ const dirty=!snapshot&&Object.keys(saved).some(k=>fields[k]!==saved[k]);
+ const field=k=>({value:fields[k],onChange:e=>change({...fields,[k]:e.target.value})});
+ const saveDetails=e=>{
+  e.preventDefault();
+  const name=fields.name.trim().replace(/\.json$/i,"").trim();
+  const exams=split(fields.exams),label=fields.title.trim();
+  if(!name||name==="."||name===".."||/[<>:"/\\|?*]/.test(name)||/\.json$/i.test(name)||new TextEncoder().encode(name).length>240)return message("Enter a valid file name.");
+  if(!label||!exams.length)return message("Enter a title and at least one exam.");
+  if(files.some(f=>f.filename!==file.sourceName&&f.filename===name))return message("That file name already exists.");
+  set({...file,filename:name,metadata:{...m,title:label,exams}});
+  change(null);message("Details saved in draft. Validate & publish to update the server.");
+ };
  const duplicate=items.findIndex((v,n)=>i!==n&&v.question.trim().toLowerCase()===item.question.trim().toLowerCase());
  const download=()=>{
   const a=document.createElement("a");
@@ -143,7 +178,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  const n=Math.min(page,Math.max(0,Math.ceil(list.length/12)-1));
  if(!file)return <article><div className="px-line"><h2>Files ({list.length})</h2>
  <Search value={q} onChange={v=>{search(v);move(0);}} label="Find a file or folder"/>
- <button className="primary" onClick={async()=>{const filename=(await ask({title:"New question file",label:"File name",detail:"The .json extension is added automatically.",accept:"Create file"}))?.trim().replace(/\.json$/i,"");if(filename){const first=empty();setDrafts(new Map([[first,{value:first,added:true}]]));pick(0);set({filename,questions:[first],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}><I name="plus"/>New file</button>
+ <button className="primary" onClick={async()=>{const filename=(await ask({title:"New question file",label:"File name",detail:"The .json extension is added automatically.",accept:"Create file"}))?.trim().replace(/\.json$/i,"");if(filename){change(null);const first=empty();setDrafts(new Map([[first,{value:first,added:true}]]));pick(0);set({filename,questions:[first],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}><I name="plus"/>New file</button>
  <label className="px-upload"><I name="upload"/>Upload JSON<input type="file" accept=".json" multiple onChange={async e=>{
  const uploads=Array.from(e.target.files);e.target.value="";
  if(uploads.length&&await ask({title:"Import "+uploads.length+" files?",detail:"Each file will be validated. Existing files will be skipped.",accept:"Import"}))run(async()=>{
@@ -159,9 +194,8 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  {list.slice(n*12,n*12+12).map(f=><button className="px-files" key={f.filename} onClick={()=>run(()=>open(f.filename))}>
  <span className="px-person"><i><I name="file"/></i><b>{f.filename}</b></span><small>{pathOf(f,catalog).join(" / ")||"Other Question Banks"}</small><span className="px-badge muted">{f.questionCount}</span><I name="next" size={16}/></button>)}
  {!list.length&&<p>No files found.</p>}<Pager n={n} total={list.length} set={move}/></article>;
- return <><div className="pa-row"><button onClick={async()=>{if(await ask({title:"Close editor?",detail:"Unsaved changes will be lost.",accept:"Close editor"}))set(null);}}>Back</button><h2>{file.filename}</h2><button disabled={drafts.size>0} onClick={download}>Download JSON</button>
- {file.updatedAt&&<select value={file.version} onChange={async e=>{const version=e.target.value;if(await ask({title:"Switch version?",detail:"Unsaved changes will be lost.",accept:"Switch"}))run(()=>open(file.filename,version));}}><option value="">Current version</option>{file.versions.map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}</select>}</div>
- <div className="px-editor">
+ return <div className="px-editor">
+ {snapshot&&<small>Previous version · Read only</small>}
  <div className="px-pager-mcq">
   <button aria-label="Previous question" disabled={i===0} onClick={()=>pick(i-1)}>←</button>
   <strong aria-live="polite">Question {i+1} of {items.length}</strong>
@@ -192,24 +226,38 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
    }}/>
  </React.Suspense>
  </div>
- {drafts.size>0 && <small>Save or cancel edits before downloading or publishing. Editing Q{items.map((v,n)=>drafts.has(v)?n+1:null).filter(Boolean).join(", Q")}</small>}
- <select aria-label="Select question" value={i} onChange={e=>pick(+e.target.value)}>{items.map((v,n)=><option key={n} value={n}>{n+1}. {v.question.slice(0,48)}</option>)}</select>
+ {!snapshot&&drafts.size>0 && <small>Save or cancel edits before downloading or publishing. Editing Q{items.map((v,n)=>drafts.has(v)?n+1:null).filter(Boolean).join(", Q")}</small>}
 
  <fieldset disabled={!!file.version}>
  <div className="pa-row">
  <button onClick={()=>{const added=empty();begin(added,true);set({...file,questions:[...items,added]});pick(items.length);}}>Add MCQ</button>
  <button disabled={items.length===1||items.every(v=>v===original||drafts.get(v)?.added)} onClick={async()=>{if(await ask({title:"Remove question "+(i+1)+"?",detail:"The change takes effect when you publish.",accept:"Remove",danger:true})){remove();}}}>Delete MCQ</button></div>
- <details key={file.filename+file.version} open={!file.updatedAt}><summary>File details</summary><label>Title<input value={m.title||""} onChange={e=>meta({title:e.target.value})}/></label>
- <label>Exams, separated by commas<input key={file.filename+file.version} defaultValue={m.exams?.join(", ")} onChange={e=>meta({exams:split(e.target.value)})}/></label>
- <label>Folder path<input disabled={!!file.updatedAt} defaultValue={pathOf(file,catalog).join(" / ")} onChange={e=>meta({index:split(e.target.value,"/")})}/></label>
+ </fieldset>
+ <details open><summary>File details</summary>
+ <label>Version<select aria-label="Version" value={file.version||""} onChange={e=>switchVersion(e.target.value)}>
+  <option value="">Current version</option>
+  {(current.versions||[]).map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}
+ </select></label>
+ <form onSubmit={saveDetails}>
+ <fieldset disabled={!!snapshot}>
+  <label>File name<input required {...field("name")}/></label>
+  <label>Title<input required {...field("title")}/></label>
+  <label>Exams, separated by commas<input required {...field("exams")}/></label>
+  <label>Folder path · Read only<input readOnly value={pathOf({...file,filename:current.sourceName||title},catalog).join(" / ")||"Other Question Banks"}/></label>
+ </fieldset>
+ <div className="pa-row">
+  {!snapshot&&<button className="primary" disabled={!dirty}>Save details</button>}
+  <button type="button" disabled={!snapshot&&(dirty||drafts.size>0)} onClick={download}>Download JSON</button>
+ </div>
+ </form>
  </details>
- <button className="primary" disabled={drafts.size>0} onClick={()=>run(async()=>{
+ {!snapshot&&<button className="primary" disabled={dirty||drafts.size>0} onClick={()=>run(async()=>{
  if(items.some(v=>v.options.some(o=>!o.trim())))throw Error("Fill all options before saving.");
  if(!m.exams?.length&&file.metadata)throw Error("Enter an exam.");
  if(!await ask({title:"Publish changes?",detail:file.filename+" · "+items.length+" questions",accept:"Publish"}))return;
- await api("bank",{filename:file.filename,metadata:m,questions:items,updatedAt:file.updatedAt});await open(file.filename);await reload();message("Published.");
- })}>Validate & publish</button>
- </fieldset></div></>;
+ await api("bank",{filename:file.filename,originalName:file.sourceName,metadata:m,questions:items,updatedAt:file.updatedAt});await open(file.filename);await reload();message("Published.");
+ })}>Validate & publish</button>}
+ </div>;
 }
 
 const key=JSON.stringify;

@@ -203,3 +203,8 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 }
 .px-admin .px-card-view .question-card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 .px-admin .px-card-view .question-card input[type=radio]{flex:0 0 20px;height:20px;cursor:pointer;accent-color:var(--good)}
+
+.px-admin .px-editor details{border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:4px 15px}
+.px-admin .px-editor summary{font-size:16px}
+.px-admin .px-editor details label{display:block;margin-top:12px;font-weight:600}
+.px-admin .px-editor details input[readonly]{color:var(--muted);background:var(--bg)}
