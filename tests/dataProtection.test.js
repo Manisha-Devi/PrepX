@@ -47,7 +47,7 @@ test("invalid, missing and externally changed database fails closed without data
   const dir=path.join(root,"bad"+i);await fs.mkdir(dir);const target=path.join(dir,"aspirants.json");await fs.writeFile(target,bad);
   await assert.rejects(openAspirantDatabase(dir),/corrupt or invalid/);assert.equal(await fs.readFile(target,"utf8"),bad);
  }
- const dir=path.join(root,"live"),db=await openAspirantDatabase(dir,{key}),file=path.join(dir,"aspirants.json");
+ const dir=path.join(root,"live"),db=await openAspirantDatabase(dir,{key}),file=path.join(dir,"index.json");
  await db.transact(d=>{d.dailyActivity.count=9;});
  const before=await fs.readFile(file,"utf8");
  await assert.rejects(db.transact(d=>{d.users=null;}),/Invalid database collection/);

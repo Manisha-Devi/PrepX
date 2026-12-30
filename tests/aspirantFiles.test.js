@@ -37,11 +37,11 @@ test("legacy migration preserves sessions and catalog, isolates writes and count
 test("restart completes a partially published update",async t=>{
  const dir=await fixture(t),db=await openAspirantDatabase(dir);
  await db.transact(d=>{d.users.a={id:"a",name:"Old"};});
- const index=path.join(dir,"aspirants.json"),old=await fs.readFile(index);
+ const index=path.join(dir,"index.json"),old=await fs.readFile(index);
  await db.transact(d=>{d.users.a.name="New";});
  const updated=await fs.readFile(index);
  await fs.writeFile(index+".next",updated);
  await fs.writeFile(index,old);
- await fs.writeFile(path.join(dir,".aspirant-commit"),JSON.stringify({"users/a.json":sha256(await fs.readFile(path.join(dir,"users/a.json"))),"aspirants.json":sha256(updated)}));
+ await fs.writeFile(path.join(dir,".aspirant-commit"),JSON.stringify({"users/a.json":sha256(await fs.readFile(path.join(dir,"users/a.json"))),"index.json":sha256(updated)}));
  assert.equal((await (await openAspirantDatabase(dir)).read()).users.a.name,"New");
 });

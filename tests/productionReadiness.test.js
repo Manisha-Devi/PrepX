@@ -19,7 +19,7 @@ test("strict production config fails closed without disclosing secrets or initia
   await assert.rejects(assertProductionStorage(env,path.join(root,"code")),/Existing aspirant database required/);
   await assert.rejects(fs.stat(env.ASPIRANT_DB_DIR),{code:"ENOENT"});
   const db=await openAspirantDatabase(env.ASPIRANT_DB_DIR,{key:env.BACKUP_ENCRYPTION_KEY});
-  await db.transact(d=>{d.users.u={id:"u"};});const filename=path.join(env.ASPIRANT_DB_DIR,"aspirants.json"),before=await fs.readFile(filename);
+  await db.transact(d=>{d.users.u={id:"u"};});const filename=path.join(env.ASPIRANT_DB_DIR,"index.json"),before=await fs.readFile(filename);
   assert.equal((await assertProductionStorage(env,path.join(root,"code"))).ok,true);
   assert.deepEqual(await fs.readFile(filename),before);
   await assert.rejects(assertProductionStorage({...env,BACKUP_DIR:env.ASPIRANT_DB_DIR},path.join(root,"code")),/separate/);

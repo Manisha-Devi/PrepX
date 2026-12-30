@@ -24,7 +24,7 @@ test("mounted storage survives startup, preserves user edits and excludes privat
  const again=await initializeVolume(env,root,seed);
  await again();
  assert.equal(await fs.readFile(image,"utf8"),"local edit");
- const file=path.join(env.ASPIRANT_DB_DIR,"aspirants.json");
+ const file=path.join(env.ASPIRANT_DB_DIR,"index.json");
  assert.equal(JSON.parse(await fs.readFile(file)).users.example.id,"example");
  const zip=await buildBackup({dataDirectory:root,assetDirectory,resourceDirectory});
  const parsed=await JSZip.loadAsync(await zip.generateAsync({type:"nodebuffer"}));

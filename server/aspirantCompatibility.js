@@ -20,6 +20,9 @@ export async function resolveAspirantFiles(directory){
  const [hasCurrent,hasLegacy,hasCurrentMarker,hasLegacyMarker]=await Promise.all([current,legacy,currentMarker,legacyMarker].map(p=>safeEntry(p)));
  if(hasCurrent&&hasLegacy)throw Error("Multiple aspirant database files found; stop and inspect storage");
  if((hasCurrent&&hasLegacyMarker)||(hasLegacy&&hasCurrentMarker))throw Error("Conflicting aspirant database markers; stop and inspect storage");
- return {filename:hasLegacy||hasLegacyMarker?legacy:current,marker:hasLegacy||hasLegacyMarker?legacyMarker:currentMarker,
-  existing:hasCurrent||hasLegacy,initialized:hasCurrentMarker||hasLegacyMarker};
+ const index=path.join(directory,"index.json"),split=await safeEntry(index);
+ const legacySource=hasCurrent?current:hasLegacy?legacy:null;
+ if(split&&legacySource)throw Error("Multiple aspirant database files found");
+ return {filename:legacySource||index,marker:hasLegacy||hasLegacyMarker?legacyMarker:currentMarker,
+  existing:split||hasCurrent||hasLegacy,initialized:hasCurrentMarker||hasLegacyMarker};
 }

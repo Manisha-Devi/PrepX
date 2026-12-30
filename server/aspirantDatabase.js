@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from "node:util";
 import {fileStore} from "./aspirantFiles.js";
 import {resolveAspirantFiles} from "./aspirantCompatibility.js";
 import { Low } from "lowdb";
@@ -68,9 +69,23 @@ export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENC
  const db=new Low(adapter,defaults());
  await db.read();
  validateAspirantData(db.data);
- if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=2\n"));
- if(store.needsMigration()){await db.write();db.data=committedData;committedData=null;}
- else await fs.chmod(filename,0o600);
+ if(store.needsMigration()){
+  const source=structuredClone(db.data);
+  if(existing){
+   const bytes=Buffer.from(JSON.stringify(source));
+   if(key)await saveEncryptedBackup({folder:path.join(backupDirectory,"pre-split"),kind:"aspirants",bytes,key,verify:decodeAspirantData});
+   else if(process.env.PREPX_VOLUME_ENABLED==="true")throw Error("Aspirant migration requires backup encryption");
+   else await atomicPrivateWrite(path.join(directory,".pre-split.bak"),bytes);
+  }
+  await db.write();
+  const verified=validateAspirantData(await store.read());
+  if(!isDeepStrictEqual(verified,source))throw Error("Aspirant migration verification failed");
+  db.data=verified;committedData=null;
+  if(existing)console.log(JSON.stringify({event:"aspirant_split_verified",records:Object.keys(verified.users).length}));
+ }
+ await store.promote();
+ if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=3\n"));
+ await fs.chmod(path.join(directory,"index.json"),0o600);
  let queue=Promise.resolve(),pendingOperations=0,writeFailures=0,lastWriteAt=null;
  const serial=operation=>{pendingOperations++;const pending=queue.then(operation).finally(()=>{pendingOperations--;});queue=pending.catch(()=>{});return pending;};
  const own=(obj,key)=>obj&&Object.hasOwn(obj,key)?obj[key]:undefined;

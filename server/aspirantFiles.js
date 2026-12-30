@@ -16,7 +16,8 @@ function encode(value){
 export function parseIndex(bytes,decode){
  let root;
  try{root=JSON.parse(bytes.toString());}catch{return decode(bytes);}
- if(root?.schemaVersion!==2)return decode(bytes);
+ if(![2,3].includes(root?.schemaVersion))return decode(bytes);
+ if(root.schemaVersion===3&&!root.catalogHash)throw Error("Aspirant catalog index corrupt");
  if(!root.users||typeof root.users!=="object"||Array.isArray(root.users)||!root.sessionHash)throw Error("Aspirant index corrupt");
  return root;
 }
@@ -24,13 +25,16 @@ export function parseIndex(bytes,decode){
 // Single writer. Prepare all changed files first, then publish a redo log.
 // Interrupted renames are finished on startup before any request is served.
 export async function fileStore(directory,filename,decode){
- const index=path.basename(filename),journal=path.join(directory,".aspirant-commit");
+ let index=path.basename(filename);
+ const journal=path.join(directory,".aspirant-commit");
  const file=name=>path.join(directory,name);
  const users=file("users");
+ const admin=file("admin"),catalog="admin/catalog.json";
  await privateFolder(users);
+ await privateFolder(admin);
  async function finish(plan){
   for(const [name,hash] of Object.entries(plan)){
-   if(name!==index&&name!=="sessions.json"&&!/^users\/[a-zA-Z0-9_-]{1,128}\.json$/.test(name))throw Error("Invalid commit path");
+   if(name!==index&&name!==catalog&&name!=="sessions.json"&&!/^users\/[a-zA-Z0-9_-]{1,128}\.json$/.test(name))throw Error("Invalid commit path");
    const target=file(name),stage=target+".next";
    await safeEntry(target);
    if(hash===null){
@@ -42,16 +46,16 @@ export async function fileStore(directory,filename,decode){
     if(pending)await fs.rename(stage,target);
    }
   }
-  for(const dir of [users,directory]){
+  for(const dir of [users,admin,directory]){
    const h=await fs.open(dir,"r");
    try{await h.sync();}finally{await h.close();}
   }
   await fs.unlink(journal);
  }
  if(await safeEntry(journal))await finish(JSON.parse(await readRegular(journal)));
- for(const dir of [directory,users]){
+ for(const dir of [directory,users,admin]){
   for(const name of await fs.readdir(dir)){
-   if(dir===users?/^[\w-]+\.json\.next$/.test(name):[index+".next","sessions.json.next"].includes(name)){
+   if(dir===admin?name==="catalog.json.next":dir===users?/^[\w-]+\.json\.next$/.test(name):[index+".next","sessions.json.next"].includes(name)){
     const abandoned=path.join(dir,name);
     await safeEntry(abandoned);await fs.unlink(abandoned);
    }
@@ -67,10 +71,12 @@ export async function fileStore(directory,filename,decode){
  async function verify(full=false){
   if(await safeEntry(journal))throw Error("Pending aspirant commit requires restart");
   if(!await safeEntry(users,true))throw Error("Missing users folder");
+  if(!await safeEntry(admin,true))throw Error("Missing admin folder");
   if(expected===null){
    if(await safeEntry(filename))throw Error("Aspirant database appeared unexpectedly");
   }else await checked(index,expected);
   if(full&&manifest){
+   if(manifest.catalogHash)await checked(catalog,manifest.catalogHash);
    await checked("sessions.json",manifest.sessionHash);
    for(const [id,entry] of Object.entries(manifest.users))await checked(userFile(id),entry.hash);
   }
@@ -81,14 +87,18 @@ export async function fileStore(directory,filename,decode){
   const root=parseIndex(raw,decode);
   if(root.schemaVersion===1)return root;
   manifest=root;
-  const {sessionHash,...data}=structuredClone(root);
+  const {sessionHash,catalogHash,...data}=structuredClone(root);
+  if(catalogHash){
+   const value=JSON.parse(await checked(catalog,catalogHash));
+   if(value!==null)data.catalog=value;
+  }
   data.schemaVersion=1;
   data.sessions=JSON.parse(await checked("sessions.json",sessionHash));
   for(const [id,entry] of Object.entries(root.users)){
    const bytes=await checked(userFile(id),entry.hash);
    const record=JSON.parse(bytes);
    if(record.profile?.id!==id)throw Error("Aspirant identity mismatch");
-   data.users[id]=record.profile;
+   data.users[id]={...record.profile,...record.authentication};
    for(const field of fields)if(Object.hasOwn(record,field))data[field][id]=record[field];
    bytesById.set(id,bytes.length);
   }
@@ -107,21 +117,28 @@ export async function fileStore(directory,filename,decode){
    plan[name]=hash;
    return hash;
   }
-  const root={...data,schemaVersion:2,users:{}};
+  const root={...data,schemaVersion:3,users:{}};
+  delete root.catalog;
+  root.catalogHash=await stage(catalog,encode(data.catalog??null),manifest?.catalogHash);
   delete root.sessions;
   for(const field of fields)root[field]=Object.fromEntries(Object.entries(data[field]).filter(([id])=>!Object.hasOwn(data.users,id)));
   for(const [id,profile] of Object.entries(data.users)){
    const name=userFile(id),old=manifest?.users[id];
    if(profile.id===undefined)profile.id=id;
    if(profile.id!==id)throw Error("Aspirant identity mismatch");
-   if(old&&isDeepStrictEqual(prior.users[id],profile)&&fields.every(k=>isDeepStrictEqual(data[k][id],prior[k][id]))){
+   if(manifest?.schemaVersion===3&&old&&isDeepStrictEqual(prior.users[id],profile)&&fields.every(k=>isDeepStrictEqual(data[k][id],prior[k][id]))){
     root.users[id]=old;continue;
    }
-   const record={profile};
+   const record={id,profile:{...profile},authentication:{}};
+   for(const k of ["passwordHash","verifyToken","resetToken","logins"]){
+    if(!Object.hasOwn(profile,k))continue;
+    record.authentication[k]=profile[k];
+    delete record.profile[k];
+   }
    for(const field of fields)if(Object.hasOwn(data[field],id))record[field]=data[field][id];
    const bytes=encode(record);
    const hash=await stage(name,bytes,old?.hash);
-   root.users[id]={id,name:profile.name,email:profile.email,hash};
+   root.users[id]={id,email:profile.email,hash};
    sizes.set(id,bytes.length);
   }
   for(const [id,entry] of Object.entries(manifest?.users||{})){
@@ -139,6 +156,15 @@ export async function fileStore(directory,filename,decode){
   }
   expected=next;manifest=root;bytesById=sizes;prior=data;
  }
- return {read,write,verify,needsMigration:()=>!manifest,size:id=>bytesById.get(id),
-  total:async()=>[...bytesById.values()].reduce((a,b)=>a+b,0)+(await safeEntry(filename)).size+(await safeEntry(file("sessions.json"))).size};
+ async function promote(){
+  if(index==="index.json")return;
+  const target=file("index.json");
+  if(await safeEntry(target))throw Error("Unexpected aspirant index");
+  await fs.rename(filename,target);
+  filename=target;index="index.json";
+  const h=await fs.open(directory,"r");
+  try{await h.sync();}finally{await h.close();}
+ }
+ return {read,write,verify,promote,needsMigration:()=>manifest?.schemaVersion!==3,size:id=>bytesById.get(id),
+  total:async()=>[...bytesById.values()].reduce((a,b)=>a+b,0)+(await safeEntry(filename)).size+(await safeEntry(file("sessions.json"))).size+(await safeEntry(file(catalog))).size};
 }
