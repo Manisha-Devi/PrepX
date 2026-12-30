@@ -1,3 +1,4 @@
+import {parseIndex} from "./aspirantFiles.js";
 import {privateExclusions} from "./storageLayout.js";
 import {normalizeAspirantEnv,resolveAspirantFiles} from "./aspirantCompatibility.js";
 import path from "node:path";
@@ -44,7 +45,7 @@ export async function assertProductionStorage(env,codeDataDir){
  const database=await resolveAspirantFiles(aspirant);
  if(!database.existing)throw Error("Existing aspirant database required; provision or restore explicitly offline");
  if(!await safeEntry(env.BACKUP_DIR,true))throw Error("Existing backup directory required");
- decodeAspirantData(await readRegular(database.filename));
+ parseIndex(await readRegular(database.filename),decodeAspirantData);
  return result;
 }
 export function readiness({monitor,bankValidated,strict,release}){

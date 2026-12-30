@@ -10,11 +10,11 @@ async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"prepx-test-"));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const dir = path.join(root,"vidyaneer-students");
-  const db = await openAspirantDatabase(dir);
-  await db.transact(data=>{
-    data.users.a={id:"a"};
-    data.quizHistory.a=[{score:7}];
-  });
+  // Offline migration accepts the original single-file schema.
+  await fs.mkdir(dir);
+  const data={schemaVersion:1,users:{a:{id:"a"}},quizHistory:{a:[{score:7}]},sessions:{},settings:{},questionProgress:{},bookmarks:{},wrongQuestions:{},revision:{},activeExams:{},dailyActivity:{},sync:{}};
+  await fs.writeFile(path.join(dir,"aspirants.json"),JSON.stringify(data));
+  await fs.writeFile(path.join(dir,".aspirants-initialized"),"schema=1");
   return {root,dir};
 }
 test("offline migration preserves records and archives without overwriting",async t=>{

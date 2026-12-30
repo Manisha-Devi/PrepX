@@ -1,6 +1,7 @@
+import {fileStore} from "./aspirantFiles.js";
 import {resolveAspirantFiles} from "./aspirantCompatibility.js";
 import { Low } from "lowdb";
-import {atomicPrivateWrite,readRegular,safeEntry,sha256,saveEncryptedBackup,backupKey} from "./protectedBackup.js";
+import {atomicPrivateWrite,safeEntry,saveEncryptedBackup,backupKey} from "./protectedBackup.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -53,32 +54,22 @@ export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENC
  await safeEntry(directory,true);await fs.mkdir(directory,{recursive:true,mode:0o700});await fs.chmod(directory,0o700);
  const {filename,marker,existing,initialized}=await resolveAspirantFiles(directory);
  if(!existing&&(initialized||await safeEntry(path.join(directory,"backups"),true)))throw Error("Aspirant database missing; restore to a new directory before restarting");
- let expected=null,committedData=null;
+ const store=await fileStore(directory,filename,decodeAspirantData);
+ let committedData=null;
  const adapter={
-  async read(){
-   if(!existing)return null;
-   const bytes=await readRegular(filename);const data=decodeAspirantData(bytes);expected=sha256(bytes);return data;
-  },
+  read:()=>existing?store.read():null,
   async write(data){
    validateAspirantData(data);
-   const bytes=Buffer.from(JSON.stringify(data,null,2)+"\n");
-   if(bytes.length>128*1024*1024)throw Error("Aspirant database exceeds 128 MiB safety limit");
-   // The validated JSON round-trip is already an isolated copy of the draft.
-   const detached=decodeAspirantData(bytes);
-   await assertUnchanged();
-   await atomicPrivateWrite(filename,bytes);expected=sha256(bytes);committedData=detached;
+   const detached=validateAspirantData(JSON.parse(JSON.stringify(data)));
+   await store.write(detached);
+   committedData=detached;
   }
  };
- async function assertUnchanged(){
-  const current=await safeEntry(filename);
-  if(expected===null){if(current)throw Error("Aspirant database appeared unexpectedly");return;}
-  if(!current||sha256(await readRegular(filename))!==expected)throw Error("Aspirant database changed or is corrupt; stop and inspect storage");
- }
  const db=new Low(adapter,defaults());
  await db.read();
  validateAspirantData(db.data);
- if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=1\n"));
- if(!existing){await db.write();db.data=committedData;committedData=null;}
+ if(!initialized)await atomicPrivateWrite(marker,Buffer.from("schema=2\n"));
+ if(store.needsMigration()){await db.write();db.data=committedData;committedData=null;}
  else await fs.chmod(filename,0o600);
  let queue=Promise.resolve(),pendingOperations=0,writeFailures=0,lastWriteAt=null;
  const serial=operation=>{pendingOperations++;const pending=queue.then(operation).finally(()=>{pendingOperations--;});queue=pending.catch(()=>{});return pending;};
@@ -100,9 +91,10 @@ export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENC
  return {
   health:()=>serial(async()=>{
    const checkedAt=Date.now();
-   try{await assertUnchanged();validateAspirantData(db.data);const stat=await safeEntry(filename);return {state:"healthy",checkedAt,databaseBytes:stat.size,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
+   try{await store.verify(true);validateAspirantData(db.data);return {state:"healthy",checkedAt,databaseBytes:await store.total(),pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
    catch{return {state:"unhealthy",checkedAt,pendingOperations:Math.max(0,pendingOperations-1),writeFailures,lastWriteAt};}
   }),
+  storageBytes:store.size,
   catalog:()=>serial(()=>structuredClone(db.data.catalog||{})),
   read:()=>serial(()=>structuredClone(db.data)),
   findUserByEmail:email=>serial(()=>{indexes();return structuredClone(emailIndex.get(email));}),
@@ -135,9 +127,8 @@ export async function openAspirantDatabase(directory,{key=process.env.BACKUP_ENC
   }),
   backup:({folder=backupDirectory}={})=>serial(async()=>{
    backupKey(key);
-   await assertUnchanged();
-   const bytes=await readRegular(filename);
-   if(sha256(bytes)!==expected)throw Error("Aspirant database changed or is corrupt; stop and inspect storage");
+   await store.verify(true);
+   const bytes=Buffer.from(JSON.stringify(db.data)+"\n");
    return saveEncryptedBackup({folder,kind:"aspirants",bytes,key,keep,verify:decodeAspirantData});
   })
  };

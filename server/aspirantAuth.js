@@ -613,14 +613,14 @@ function resumeMockClock(p,now){
     await db.transact(data=>{if(data.activeExams[req.aspirant.id]) delete data.activeExams[req.aspirant.id][id];});
     res.sendStatus(204);
   });
-  router.get("/me",(req,res)=>res.json({user:req.aspirant.user}));
+  router.get("/me",(req,res)=>res.json({user:{...req.aspirant.user,storageBytes:db.storageBytes?.(req.aspirant.id)}}));
   router.post("/profile",async(req,res)=>{
     const name=req.body?.name;
     if(typeof name!=="string"||!name.trim()||name.length>100) return fail(res,400,"Invalid name.");
     const user=await db.transact(data=>{
       const u=data.users[req.aspirant.id];u.name=name.trim();return publicUser(u);
     });
-    res.json({user});
+    res.json({user:{...user,storageBytes:db.storageBytes?.(user.id)}});
   });
   const defaults={practice:true,drawing:false,shuffle:true,retry:false,dark:false,bold:false};
   router.get("/settings",async(req,res)=>{

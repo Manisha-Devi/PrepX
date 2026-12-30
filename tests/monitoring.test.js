@@ -68,7 +68,7 @@ test("real LowDB health does not mutate data and detects corruption",async()=>{
   const db=await openAspirantDatabase(root),filename=path.join(root,"aspirants.json");
   await db.transact(d=>{d.users.u={id:"u",email:"private@example.test"};});
   const before=await fs.readFile(filename);
-  const good=await db.health();assert.equal(good.state,"healthy");assert.equal(good.databaseBytes,before.length);assert.ok(good.lastWriteAt);
+  const good=await db.health();assert.equal(good.state,"healthy");assert.equal(good.databaseBytes,before.length+(await fs.stat(path.join(root,"sessions.json"))).size+(await fs.stat(path.join(root,"users/u.json"))).size);assert.ok(good.lastWriteAt);
   assert.deepEqual(await fs.readFile(filename),before);
   await fs.writeFile(filename,"corrupt");assert.equal((await db.health()).state,"unhealthy");
   await assert.rejects(db.transact(d=>{d.users.u.name="changed";}));assert.equal((await db.health()).writeFailures,1);

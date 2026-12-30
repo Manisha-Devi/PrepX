@@ -38,6 +38,12 @@ test("admin access, isolated sessions, account lifecycle, bank revisions and cat
  assert.equal(users.length,1);assert.equal(users[0].devices.length,1);
  assert.ok(!JSON.stringify(users).includes("password"));
  const {id}=users[0];
+ const personal=path.join(privateDir,"users",id+".json");
+ assert.equal(users[0].storageBytes,(await fs.stat(personal)).size);
+ assert.equal((await api("auth/me",null,200,aspirant.token)).user.storageBytes,users[0].storageBytes);
+ const updatedProfile=await api("auth/profile",{name:"New aspirant name"},200,aspirant.token);
+ assert.equal(updatedProfile.user.storageBytes,(await fs.stat(personal)).size);
+ assert.ok(updatedProfile.user.storageBytes>users[0].storageBytes);
  await api("panel/aspirant",{id,action:"block"});
  await api("auth/me",null,401,aspirant.token);
  await api("auth/login",account,401);

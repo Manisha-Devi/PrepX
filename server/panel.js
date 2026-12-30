@@ -48,7 +48,7 @@ export function adminRouter({db,privateDir,bank,env}){
  router.get("/summary",async(_req,res)=>{
   const [data,files,space]=await Promise.all([db.read(),bank.listFiles(),fs.statfs(privateDir)]);
   const users=Object.values(data.users).map(({id,name,email,createdAt,mobile,blocked,verified,logins})=>({
-   id,name,email,createdAt,mobile,blocked,verified,logins,
+   id,name,email,createdAt,mobile,blocked,verified,logins,storageBytes:db.storageBytes(id),
    devices:Object.values(data.sessions).filter(s=>s.userId===id&&s.expiresAt>Date.now()).map(({deviceId,createdAt})=>({deviceId,createdAt})),
    attempts:Object.values(data.quizHistory[id]||{}).map(r=>({name:r.examName,mode:r.mode==="mock"?"Mock":r.quizSettings?.practiceMode===false?"Exam":"Practice",score:r.scorePercent,completedAt:r.completedAt}))
   }));
