@@ -79,7 +79,7 @@ const QuestionMarkup=React.memo(function QuestionMarkup({text,injectImageSources
 
 });
 
-function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, retryAnswer, retryCompleted, onRetryAnswer, bookmarkControl = null, injectImageSources }) {
+function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, retryAnswer, retryCompleted, onRetryAnswer, bookmarkControl = null, editor, injectImageSources }) {
   const [fiftyFiftyUsed, setFiftyFiftyUsed] = useState(false);
   const [hiddenOptions, setHiddenOptions] = useState([]);
 
@@ -228,7 +228,7 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
       )}
 
       <div className="question-text">
-        {renderMathAndHTML(question.question)}
+        {editor?.prompt ?? renderMathAndHTML(question.question)}
       </div>
 
       
@@ -263,11 +263,11 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
             >
               <div className="option-label">{String.fromCharCode(65 + optionIndex)}</div>
               <div className="option-text">
-                {renderMathAndHTML(option)}
+                {editor ? editor.option(option, optionIndex) : renderMathAndHTML(option)}
               </div>
 
-              {/* Show marks in normal mode */}
-              {!retryMode && (
+              {editor?.answer(optionIndex)}
+              {!editor && !retryMode && (
                 <>
                   {isUserSelected && (
                     <div className="user-mark">
@@ -333,11 +333,12 @@ function QuestionCard({ question, index, userAnswer, reviewMarked, retryMode, re
         })}
       </div>
 
-      {question.explanation && (!retryMode || retryAnswer !== undefined || getStatusInfo().status === 'correct') && (
+      {editor?.controls}
+      {(editor || question.explanation) && (!retryMode || retryAnswer !== undefined || getStatusInfo().status === 'correct') && (
         <div className="explanation">
           <div className="explanation-header"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M9 15c0-2-4-3-4-7a7 7 0 0 1 14 0c0 4-4 5-4 7"/></svg><span>Explanation</span></div>
           <div className="explanation-text">
-                        {renderMathAndHTML(question.explanation)}
+                        {editor?.explanation ?? renderMathAndHTML(question.explanation)}
           </div>
         </div>
       )}

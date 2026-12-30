@@ -196,3 +196,10 @@ body:has(.px-admin){margin:0;display:block;overflow:auto;height:auto}
 .px-admin .px-card-view .question-card img{max-width:100%;height:auto}
 .px-admin .px-card-view .question-card .question-header{border-radius:12px 12px 0 0}
 .px-admin .px-card-view .question-card .status-badges button{color:var(--accent);background:var(--soft);min-height:34px;padding:5px 14px}
+.px-admin .px-card-view .question-card .status-badges button.px-save{background:#6145d9;color:white}
+.px-admin .px-card-view .question-card textarea{
+ field-sizing:content;min-height:2em;max-height:45vh;margin:0;padding:4px 6px;
+ font:inherit;line-height:1.45;color:inherit;background:var(--paper);border-radius:6px;
+}
+.px-admin .px-card-view .question-card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.px-admin .px-card-view .question-card input[type=radio]{flex:0 0 20px;height:20px;cursor:pointer;accent-color:var(--good)}

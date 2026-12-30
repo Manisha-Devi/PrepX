@@ -87,11 +87,14 @@ export function Aspirants({ask,users,save,run}){
 const empty=()=>({question:"",options:["","","",""],answer:0,level:0,explanation:""});
 export function Banks({ask,files,api,run,reload,message,catalog,night}){
  const [file,set]=useState(null),[i,pick]=useState(0),[q,search]=useState("");
- const [editing,edit]=useState(false);
+ // Use the original question object as the key so drafts survive navigation and deletions.
+ const [drafts,setDrafts]=useState(()=>new Map());
+ const begin=(original,added=false)=>setDrafts(prev=>new Map(prev).set(original,{value:original,added}));
+ const finish=()=>setDrafts(prev=>{const next=new Map(prev);next.delete(original);return next;});
  const start=React.useRef(null);
  const beginSwipe=e=>{
   const t=e.touches[0];
-  start.current=e.touches.length===1 && !e.target.closest("input,textarea,select,button,a,.katex-display")
+  start.current=e.touches.length===1 && !e.target.closest("input,textarea:focus,select,button,a,.katex-display")
    ? {x:t.clientX,y:t.clientY} : null;
  };
  const endSwipe=e=>{
@@ -106,10 +109,28 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  };
  const open=async(name,version="")=>{
   const result=await api("bank?"+new URLSearchParams({name,version}));
-  set({...result,filename:name,version});pick(0);edit(false);
+  set({...result,filename:name,version});pick(0);setDrafts(new Map());
  };
- const items=file?.questions||[],item=items[i],m=file?.metadata||{};
- const update=change=>set({...file,questions:items.map((v,n)=>n===i?{...v,...change}:v)});
+ const items=file?.questions||[],original=items[i],m=file?.metadata||{};
+ const draft=drafts.get(original),item=draft?.value??original;
+ const update=change=>setDrafts(prev=>new Map(prev).set(original,{...draft,value:{...item,...change}}));
+ const remove=()=>{
+  finish();
+  set({...file,questions:items.filter((_,n)=>i!==n)});
+  pick(Math.max(0,i-1));
+ };
+ const cancel=()=>{
+  if(!draft.added)return finish();
+  if(items.length>1)return remove();
+  if(file.updatedAt)return finish();
+  finish();
+  set(null);
+ };
+ const saveQuestion=()=>{
+  set({...file,questions:items.map(v=>v===original?item:v)});
+  message?.("Question saved in this draft. Use Validate & publish to update the server.");
+  finish();
+ };
  const meta=change=>set({...file,metadata:{...m,...change}});
  const duplicate=items.findIndex((v,n)=>i!==n&&v.question.trim().toLowerCase()===item.question.trim().toLowerCase());
  const download=()=>{
@@ -122,7 +143,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  const n=Math.min(page,Math.max(0,Math.ceil(list.length/12)-1));
  if(!file)return <article><div className="px-line"><h2>Files ({list.length})</h2>
  <Search value={q} onChange={v=>{search(v);move(0);}} label="Find a file or folder"/>
- <button className="primary" onClick={async()=>{const filename=(await ask({title:"New question file",label:"File name",detail:"The .json extension is added automatically.",accept:"Create file"}))?.trim().replace(/\.json$/i,"");if(filename){edit(true);pick(0);set({filename,questions:[empty()],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}><I name="plus"/>New file</button>
+ <button className="primary" onClick={async()=>{const filename=(await ask({title:"New question file",label:"File name",detail:"The .json extension is added automatically.",accept:"Create file"}))?.trim().replace(/\.json$/i,"");if(filename){const first=empty();setDrafts(new Map([[first,{value:first,added:true}]]));pick(0);set({filename,questions:[first],metadata:{title:filename,exams:[catalog.defaultExam||"JKSSB JA"],index:[]}});}}}><I name="plus"/>New file</button>
  <label className="px-upload"><I name="upload"/>Upload JSON<input type="file" accept=".json" multiple onChange={async e=>{
  const uploads=Array.from(e.target.files);e.target.value="";
  if(uploads.length&&await ask({title:"Import "+uploads.length+" files?",detail:"Each file will be validated. Existing files will be skipped.",accept:"Import"}))run(async()=>{
@@ -138,7 +159,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  {list.slice(n*12,n*12+12).map(f=><button className="px-files" key={f.filename} onClick={()=>run(()=>open(f.filename))}>
  <span className="px-person"><i><I name="file"/></i><b>{f.filename}</b></span><small>{pathOf(f,catalog).join(" / ")||"Other Question Banks"}</small><span className="px-badge muted">{f.questionCount}</span><I name="next" size={16}/></button>)}
  {!list.length&&<p>No files found.</p>}<Pager n={n} total={list.length} set={move}/></article>;
- return <><div className="pa-row"><button onClick={async()=>{if(await ask({title:"Close editor?",detail:"Unsaved changes will be lost.",accept:"Close editor"}))set(null);}}>Back</button><h2>{file.filename}</h2><button onClick={download}>Download JSON</button>
+ return <><div className="pa-row"><button onClick={async()=>{if(await ask({title:"Close editor?",detail:"Unsaved changes will be lost.",accept:"Close editor"}))set(null);}}>Back</button><h2>{file.filename}</h2><button disabled={drafts.size>0} onClick={download}>Download JSON</button>
  {file.updatedAt&&<select value={file.version} onChange={async e=>{const version=e.target.value;if(await ask({title:"Switch version?",detail:"Unsaved changes will be lost.",accept:"Switch"}))run(()=>open(file.filename,version));}}><option value="">Current version</option>{file.versions.map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}</select>}</div>
  <div className="px-editor">
  <div className="px-pager-mcq">
@@ -148,31 +169,41 @@ export function Banks({ask,files,api,run,reload,message,catalog,night}){
  </div>
  <div className={"px-card-view result-page"+(night?" dark-mode":"")}
   onTouchStart={beginSwipe} onTouchCancel={()=>{start.current=null;}} onTouchEnd={endSwipe}>
-  <React.Suspense fallback={<p>Loading question…</p>}><QuestionCard key={i} question={item} index={i} bookmarkControl={!file.version &&
-   <button aria-expanded={editing} aria-controls="px-fields" onClick={()=>edit(!editing)}>{editing?"Done":"Edit"}</button>}/></React.Suspense>
- </div>
- <fieldset disabled={!!file.version}>
- <article hidden={!editing} id="px-fields" key={i}>
- <label>Question<textarea value={item.question} onChange={e=>update({question:e.target.value})}/></label>
- {duplicate>=0&&<p role="alert">Duplicate of question {duplicate+1}</p>}
- <small>Select the radio button next to the correct answer.</small>{item.options.map((v,n)=><label className="pa-row" key={n}><input aria-label={"Correct answer "+(n+1)} type="radio" name="answer" checked={item.answer===n} onChange={()=>update({answer:n})}/><input aria-label={"Option "+(n+1)} value={v} onChange={e=>update({options:item.options.map((x,k)=>k===n?e.target.value:x)})}/></label>)}
+  <React.Suspense fallback={<p>Loading question…</p>}>
+  <QuestionCard key={i} question={item} index={i}
+   bookmarkControl={!file.version && (draft ? <>
+    <button onClick={cancel}>Cancel</button>
+    <button className="px-save" disabled={!item.question.trim()||item.options.some(v=>!v.trim())} onClick={saveQuestion}>Save</button>
+   </> : <button onClick={()=>begin(original)}>Edit</button>)}
+   editor={draft && {
+    prompt:<>
+     <textarea rows={1} aria-label="Question" placeholder="Question" value={item.question} onChange={e=>update({question:e.target.value})}/>
+     {duplicate>=0&&<small role="alert">Duplicate of question {duplicate+1}</small>}
+    </>,
+    option:(value,n)=><textarea rows={1} aria-label={"Option "+(n+1)} placeholder={"Option "+(n+1)} value={value}
+     onChange={e=>update({options:item.options.map((v,k)=>k===n?e.target.value:v)})}/>,
+    answer:n=><input aria-label={"Correct answer "+(n+1)} type="radio" name="answer" checked={item.answer===n} onChange={()=>update({answer:n})}/>,
+    controls:<>
+     <small>Choose the correct answer using the circles.</small>
  <div className="pa-row"><button disabled={item.options.length>=6} onClick={()=>update({options:[...item.options,""]})}>Add option</button><button disabled={item.options.length<=2} onClick={()=>update({options:item.options.slice(0,-1),answer:Math.min(item.answer,item.options.length-2)})}>Remove last</button>
- <select value={item.level} onChange={e=>update({level:+e.target.value})}>{["Easy","Medium","Hard"].map((v,n)=><option key={v} value={n}>{v}</option>)}</select></div>
- <label>Explanation<textarea value={item.explanation||""} onChange={e=>update({explanation:e.target.value})}/></label>
- <small>Changes stay in this draft until you publish.</small>
- </article>
- </fieldset>
+ <select aria-label="Difficulty" value={item.level} onChange={e=>update({level:+e.target.value})}>{["Easy","Medium","Hard"].map((v,n)=><option key={v} value={n}>{v}</option>)}</select></div>
+    </>,
+    explanation:<textarea rows={2} aria-label="Explanation" placeholder="Add explanation" value={item.explanation||""} onChange={e=>update({explanation:e.target.value})}/>
+   }}/>
+ </React.Suspense>
+ </div>
+ {drafts.size>0 && <small>Save or cancel edits before downloading or publishing. Editing Q{items.map((v,n)=>drafts.has(v)?n+1:null).filter(Boolean).join(", Q")}</small>}
  <select aria-label="Select question" value={i} onChange={e=>pick(+e.target.value)}>{items.map((v,n)=><option key={n} value={n}>{n+1}. {v.question.slice(0,48)}</option>)}</select>
 
  <fieldset disabled={!!file.version}>
  <div className="pa-row">
- <button onClick={()=>{set({...file,questions:[...items,empty()]});pick(items.length);edit(true);}}>Add MCQ</button>
- <button disabled={items.length===1} onClick={async()=>{if(await ask({title:"Remove question "+(i+1)+"?",detail:"The change takes effect when you publish.",accept:"Remove",danger:true})){set({...file,questions:items.filter((_,n)=>i!==n)});pick(Math.max(0,i-1));}}}>Delete MCQ</button></div>
+ <button onClick={()=>{const added=empty();begin(added,true);set({...file,questions:[...items,added]});pick(items.length);}}>Add MCQ</button>
+ <button disabled={items.length===1||items.every(v=>v===original||drafts.get(v)?.added)} onClick={async()=>{if(await ask({title:"Remove question "+(i+1)+"?",detail:"The change takes effect when you publish.",accept:"Remove",danger:true})){remove();}}}>Delete MCQ</button></div>
  <details key={file.filename+file.version} open={!file.updatedAt}><summary>File details</summary><label>Title<input value={m.title||""} onChange={e=>meta({title:e.target.value})}/></label>
  <label>Exams, separated by commas<input key={file.filename+file.version} defaultValue={m.exams?.join(", ")} onChange={e=>meta({exams:split(e.target.value)})}/></label>
  <label>Folder path<input disabled={!!file.updatedAt} defaultValue={pathOf(file,catalog).join(" / ")} onChange={e=>meta({index:split(e.target.value,"/")})}/></label>
  </details>
- <button className="primary" onClick={()=>run(async()=>{
+ <button className="primary" disabled={drafts.size>0} onClick={()=>run(async()=>{
  if(items.some(v=>v.options.some(o=>!o.trim())))throw Error("Fill all options before saving.");
  if(!m.exams?.length&&file.metadata)throw Error("Enter an exam.");
  if(!await ask({title:"Publish changes?",detail:file.filename+" · "+items.length+" questions",accept:"Publish"}))return;
