@@ -281,12 +281,18 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     return bank;
   };
 
-  const persistFiles = (files,guard) => {
+  const persistFiles = (files,guard,rename) => {
     const write = writeQueue.then(async () => {
       for (const file of files) {
         const target = path.join(assetDirectory, file.filename + ".json");
+        const sourceName=rename ? normalizeFilename(rename.from) : file.filename;
+        const source=path.join(assetDirectory,sourceName+".json");
+        if(rename){
+          const exists=await fs.lstat(target).catch(e=>{if(e.code!=="ENOENT")throw e;});
+          if(exists)throw Object.assign(badRequest("That file name already exists."),{status:409});
+        }
         let previous;
-        try { previous = await readFile(file.filename); }
+        try { previous = await readFile(sourceName); }
         catch (error) { if (error.code !== "ENOENT") throw error; }
         if(guard)await guard(previous);
         const id = previous?.metadata?.id || await allocateId();
@@ -302,11 +308,32 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
           resources: id.replaceAll("/", ""),
         };
         if (!Array.isArray(metadata.index) || !metadata.index.every(x => typeof x === "string") || !Array.isArray(metadata.exams) || !metadata.exams.every(x => typeof x === "string") || !["title","description","language"].every(k => typeof metadata[k] === "string")) throw badRequest("Invalid metadata.");
-        if (previous && !previous.metadata) {
-          try { await fs.rename(path.join(resourceDirectory, file.filename), path.join(resourceDirectory, metadata.resources)); }
-          catch (error) { if (error.code !== "ENOENT") throw error; }
+        const value={metadata,questions:assignQuestionIds(file.questions,id,previous?.questions||[])};
+        const oldResources=path.join(resourceDirectory,sourceName);
+        const newResources=path.join(resourceDirectory,metadata.resources);
+        const original=rename?await readRegular(source):null;
+        let movedResources=false,movedFile=false,written=false;
+        const writeBank=async()=>{
+          if(previous&&!previous.metadata&&oldResources!==newResources){
+            try { await fs.rename(oldResources,newResources);movedResources=true; }
+            catch(error){if(error.code!=="ENOENT")throw error;}
+          }
+          if(rename){await fs.rename(source,target);movedFile=true;}
+          await atomicWrite(target,value);
+          written=true;
+        };
+        try{
+          if(rename)await rename.commit(writeBank);
+          else await writeBank();
+        }catch(error){
+          if(movedFile){
+            if(written)await atomicPrivateWrite(target,original);
+            await fs.rename(target,source);
+          }
+          if(movedResources)await fs.rename(newResources,oldResources);
+          throw error;
         }
-        await atomicWrite(target, { metadata, questions: assignQuestionIds(file.questions, id, previous?.questions || []) });
+        evict(sourceName);
         evict(file.filename);imageCache.clear();
       }
     });
@@ -375,7 +402,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
     };
   };
 
-  const importUploadedFiles = async (files,guard) => {
+  const importUploadedFiles = async (files,guard,rename) => {
     if (!Array.isArray(files) || files.length === 0) {
       throw badRequest("Choose at least one JSON file to import.");
     }
@@ -419,7 +446,7 @@ export function createQuestionBankService({ assetDirectory, resourceDirectory = 
       }
     }
 
-    if (imported.length > 0) await persistFiles(imported,guard);
+    if (imported.length > 0) await persistFiles(imported,guard,rename);
 
     return {
       imported: imported.length,

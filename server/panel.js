@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {rateLimit,validateJsonBody} from "./apiSecurity.js";
 import {normalizeFilename} from "./questionBank.js";
-import {atomicPrivateWrite,readRegular} from "./protectedBackup.js";
+import {atomicPrivateWrite,readRegular,safeEntry} from "./protectedBackup.js";
 
 const derive=promisify(scrypt);
 const digest=value=>createHash("sha256").update(value).digest("hex");
@@ -86,16 +86,40 @@ export function adminRouter({db,privateDir,bank,env}){
   res.json({...data,versions:versions.sort().reverse()});
  });
  router.post("/bank",validateJsonBody,async(req,res)=>{
-  const {filename,questions,metadata,updatedAt}=req.body;
+  const {filename,questions,metadata,updatedAt,originalName=filename}=req.body;
   const name=normalizeFilename(filename);
   check(filename===name&&Array.isArray(questions),"Invalid question file.");
+  const from=normalizeFilename(originalName);
+  check(from===originalName,"Invalid original file name.");
+  let archive;
+  const rename=from!==name ? {from,commit:async writeBank=>{
+   let moved=false;
+   try{
+    await db.transact(async data=>{
+     const catalog=data.catalog;
+     if(catalog?.version){
+      check(!catalog.paths.some(([key])=>key===name),"Destination already has a folder mapping.",409);
+      catalog.paths=catalog.paths.map(([key,p])=>[key===from?name:key,p]);
+      catalog.version++;
+     }
+     await fs.rename(folder(from),folder(name));moved=true;
+     await writeBank();
+    });
+   }catch(error){
+    if(moved)await fs.rename(folder(name),folder(from));
+    if(archive)await fs.rm(archive,{force:true});
+    throw error;
+   }
+  }} : undefined;
   const result=await bank.importUploadedFiles([{filename,questions,metadata}],async previous=>{
-   check((previous?.updatedAt||null)===(updatedAt||null),"File exists or changed. Open the latest version to edit.",409);
+   check((previous?.updatedAt||null)===(updatedAt||null)&&(!rename||previous),"File exists or changed. Open the latest version to edit.",409);
    if(!previous)return;
-   await fs.mkdir(folder(name),{recursive:true,mode:0o700});
+   if(rename)check(!await safeEntry(folder(name),true),"Destination already has version history.",409);
+   await fs.mkdir(folder(from),{recursive:true,mode:0o700});
    const {metadata,questions,updatedAt:timestamp}=previous;
-   await atomicPrivateWrite(path.join(folder(name),Date.now()+"-"+randomBytes(6).toString("hex")),Buffer.from(JSON.stringify({metadata,questions,updatedAt:timestamp})));
-  });
+   archive=path.join(folder(from),Date.now()+"-"+randomBytes(6).toString("hex"));
+   await atomicPrivateWrite(archive,Buffer.from(JSON.stringify({filename:from,metadata,questions,updatedAt:timestamp})));
+  },rename);
   check(result.imported===1,result.errors[0]?.errors?.join(" ")||"Invalid question file.");
   res.json({ok:true});
  });
