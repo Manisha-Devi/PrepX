@@ -125,11 +125,13 @@ export function TableTools({cells,multi,toggle,commit,close}){
      <label>Border size<select defaultValue={parseInt(cell.style.borderWidth||"1",10)} onChange={e=>style("borderWidth",e.target.value+"px",true)}>
       {[0,1,2,3,4].map(n=><option key={n} value={n}>{n?n+" px":"None"}</option>)}
      </select></label>
-     {dimension("Column width",50,500,cell.offsetWidth,n=>{resizeColumn(table,cell,n);return cell;})}
-     {dimension("Row height",25,300,cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";return cell;})}
      <button type="button" onClick={()=>open("")}>Done</button>
     </>}
     {menu==="More"&&<>
+     {map&&<>
+      {dimension("Row height",25,300,cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";return cell;})}
+      {dimension("Column width",50,500,cell.offsetWidth,n=>{resizeColumn(table,cell,n);return cell;})}
+     </>}
      {action("▤","Toggle header row",()=>toggleHeader(table,cell),!map)}
      {action("✓","Done editing",close)}
      {action("×","Delete table",()=>{if(window.confirm("Delete this table?")){table.remove();return null;}},false,true)}

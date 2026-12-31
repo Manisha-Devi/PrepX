@@ -53,6 +53,6 @@
 .px-admin .rt-style strong{color:var(--accent);font-size:14px}
 .px-admin .rt-style>div{display:flex;gap:5px;margin:8px 0}
 .px-admin .rt-style button{justify-content:center;background:var(--soft);color:var(--accent);padding:6px;min-height:34px}
-.px-admin .rt-style label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0;font-size:13px;font-weight:500}
-.px-admin .px-editor .rt-style :is(input[type=number],input[type=color],select){width:82px;min-height:32px;padding:4px;margin:0}
+.px-admin .rt-popup label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0;font-size:13px;font-weight:500}
+.px-admin .px-editor .rt-popup :is(input[type=number],input[type=color],select){width:82px;min-height:32px;padding:4px;margin:0}
 .px-admin .px-editor .rt-style input[type=color]{width:40px;height:32px}

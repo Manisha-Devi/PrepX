@@ -51,6 +51,7 @@ try{
   const before=await page.locator("#options").boundingBox();
   for(const name of ["Rows","Columns","Cells","Style","More"]){
    await click(name);
+   assert.equal(await page.locator('.rt-popup input[type="number"]').count(),name==="More"?2:0);
    const popup=await page.locator(".rt-popup").boundingBox();
    assert.ok(popup.x>=0&&popup.x+popup.width<=width+1);
    assert.equal((await page.locator("#options").boundingBox()).y,before.y);
@@ -67,7 +68,16 @@ try{
  await tool("Cells","Split cell");
  assert.equal(await cells.count(),4);
  await tool("Style","Center");await click("Done");
+ await click("More");
+ for(const [label,value] of [["Row height","65"],["Column width","175"]]){
+  const input=page.getByLabel(label,{exact:true});
+  await input.fill(value);
+  await input.press("Enter");
+ }
+ await page.keyboard.press("Escape");
  const saved=await page.evaluate(()=>window.draft);
+ assert.match(saved,/height: 65px/);
+ assert.match(saved,/width: 175px/);
  assert.match(saved,/text-align: center/);
  assert.doesNotMatch(saved,/rt-selected|contenteditable/);
  await click("Undo");await click("Redo");
