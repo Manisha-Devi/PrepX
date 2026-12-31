@@ -51,7 +51,7 @@ try{
   const before=await page.locator("#options").boundingBox();
   for(const name of ["Rows","Columns","Cells","Style","More"]){
    await click(name);
-   assert.equal(await page.locator('.rt-popup input[type="number"]').count(),name==="More"?2:0);
+   assert.equal(await page.locator('.rt-popup input[type="range"]').count(),name==="More"?2:0);
    const popup=await page.locator(".rt-popup").boundingBox();
    assert.ok(popup.x>=0&&popup.x+popup.width<=width+1);
    assert.equal((await page.locator("#options").boundingBox()).y,before.y);
@@ -72,9 +72,20 @@ try{
  for(const [label,value] of [["Row height","65"],["Column width","175"]]){
   const input=page.getByLabel(label,{exact:true});
   await input.fill(value);
-  await input.press("Enter");
+  assert.equal(await input.inputValue(),value);
+  assert.equal(await page.locator(".rt-more").count(),1);
+  assert.ok((await page.evaluate(()=>window.draft)).includes(value+"px"));
  }
+ const beforeDrag=await page.evaluate(()=>window.draft);
+ const slider=await page.getByRole("slider",{name:"Row height"}).boundingBox();
+ await page.mouse.move(slider.x+slider.width*.16,slider.y+slider.height/2);
+ await page.mouse.down();
+ await page.mouse.move(slider.x+slider.width*.45,slider.y+slider.height/2,{steps:5});
+ assert.notEqual(await page.evaluate(()=>window.draft),beforeDrag);
+ await page.mouse.up();
  await page.keyboard.press("Escape");
+ await click("Undo");
+ assert.equal(await page.evaluate(()=>window.draft),beforeDrag);
  const saved=await page.evaluate(()=>window.draft);
  assert.match(saved,/height: 65px/);
  assert.match(saved,/width: 175px/);
@@ -88,7 +99,9 @@ try{
  await click("Undo");
  assert.equal(await box.locator("th").first().innerText(),"City");
  await box.locator("td").first().click();
- await tool("More","Done editing");
+ await click("More");
+ assert.equal(await page.getByText("Done editing").count(),0);
+ await page.locator("#options").click({position:{x:2,y:2}});
  assert.equal(await tools.count(),0);
 }finally{
  await browser?.close();

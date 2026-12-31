@@ -31,6 +31,7 @@ function useMenuPosition(bar,panel,menu,dismiss){
   const trigger=root.querySelector('[aria-expanded="true"]');
   node.showPopover?.();
   function place(){
+   if(node.querySelector('input[type=range]:active'))return;
    const rect=trigger.getBoundingClientRect(),bounds=root.getBoundingClientRect();
    const view=window.visualViewport;
    const left=(view?.offsetLeft||0)+8,top=(view?.offsetTop||0)+8;
@@ -47,6 +48,9 @@ function useMenuPosition(bar,panel,menu,dismiss){
   function outside(e){if(!root.contains(e.target))dismiss("");}
   function escape(e){if(e.key==="Escape"){dismiss("");trigger.focus({preventScroll:true});}}
   place();
+  // Anchor again after a drag without moving the slider under the pointer.
+  node.addEventListener("pointerup",place);
+  node.addEventListener("change",place);
   document.addEventListener("pointerdown",outside,true);
   document.addEventListener("keydown",escape);
   window.addEventListener("scroll",place,true);
@@ -54,6 +58,8 @@ function useMenuPosition(bar,panel,menu,dismiss){
   window.visualViewport?.addEventListener("resize",place);
   window.visualViewport?.addEventListener("scroll",place);
   return ()=>{
+   node.removeEventListener("pointerup",place);
+   node.removeEventListener("change",place);
    if(node.isConnected)node.hidePopover?.();
    document.removeEventListener("pointerdown",outside,true);
    document.removeEventListener("keydown",escape);
@@ -65,9 +71,9 @@ function useMenuPosition(bar,panel,menu,dismiss){
  },[menu,dismiss]);
 }
 
-export function TableTools({cells,multi,toggle,commit,close}){
+export function TableTools({cells,multi,toggle,commit}){
  const [menu,open]=useState(""),[error,warn]=useState("");
- const bar=useRef(null),panel=useRef(null);
+ const bar=useRef(null),panel=useRef(null),drag=useRef(null);
  useMenuPosition(bar,panel,menu,open);
  const cell=cells[0],table=cell.closest("table");
  if(!table)return null;
@@ -89,17 +95,29 @@ export function TableTools({cells,multi,toggle,commit,close}){
    <span aria-hidden="true">{icon}</span>{name}
   </button>;
  }
- const dimension=(label,min,max,current,apply)=><label>{label}
-  <input key={label+current} type="number" min={min} max={max} defaultValue={current}
-   onKeyDown={e=>{if(e.key==="Enter")e.target.blur();}}
-   onBlur={e=>{const v=e.target.valueAsNumber;if(v!==current&&v>=min&&v<=max)run(()=>apply(Math.round(v)),true);}}/>
- </label>;
+ function dimension(label,min,max,current,apply){
+  const value=Math.max(min,Math.min(max,current));
+  return <label className="rt-dimension">
+   <span>{label}</span><span aria-hidden="true">{value} px</span>
+   <input type="range" min={min} max={max} value={value} aria-label={label} aria-valuetext={value+" pixels"}
+    style={{"--progress":(value-min)*100/(max-min)+"%"}}
+    onPointerDown={()=>{drag.current={};}}
+    onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
+    onChange={e=>{
+     try{
+      warn("");
+      apply(e.currentTarget.valueAsNumber);
+      commit(cell,drag.current);
+     }catch(err){warn(err.message);}
+    }}/>
+  </label>;
+ }
  return <div className="rt-tools" ref={bar} role="group" aria-label="Table tools">
   {groups.map(name=><button type="button" key={name} aria-label={name} aria-expanded={name===menu}
     onClick={()=>{warn("");open(menu===name?"":name);}}>
    {name==="More"?"⋮":name}
   </button>)}
-  {menu&&<div key={menu} ref={panel} popover="manual" className={"rt-popup"+(menu==="Style"?" rt-style":"")} role="group" aria-label={menu+" tools"}>
+  {menu&&<div key={menu} ref={panel} popover="manual" className={"rt-popup"+(menu==="Style"?" rt-style":menu==="More"?" rt-more":"")} role="group" aria-label={menu+" tools"}>
    {!map&&menu!=="More"?<small>Table exceeds the editable grid. Text is still editable.</small>:<>
     {menu==="Rows"&&<>
      {action("↑","Insert row above",()=>restructure(table,cell,"row",-1))}
@@ -129,11 +147,10 @@ export function TableTools({cells,multi,toggle,commit,close}){
     </>}
     {menu==="More"&&<>
      {map&&<>
-      {dimension("Row height",25,300,cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";return cell;})}
-      {dimension("Column width",50,500,cell.offsetWidth,n=>{resizeColumn(table,cell,n);return cell;})}
+      {dimension("Row height",25,300,parseInt(cell.parentElement.style.height,10)||cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";})}
+      {dimension("Column width",50,500,parseInt(table.querySelector(":scope > colgroup")?.children[map.pos.get(cell)[1]]?.style.width,10)||cell.offsetWidth/cell.colSpan,n=>resizeColumn(table,cell,n))}
      </>}
      {action("▤","Toggle header row",()=>toggleHeader(table,cell),!map)}
-     {action("✓","Done editing",close)}
      {action("×","Delete table",()=>{if(window.confirm("Delete this table?")){table.remove();return null;}},false,true)}
     </>}
    </>}

@@ -61,12 +61,15 @@ export default function Rich({label,value,change}){
   if(!extend||!anchor.current){anchor.current=cell;setMulti(false);}
   select(cell?rectangle(cell.closest("table"),anchor.current,cell):[]);
  }
- function sync(){
+ function sync(gesture){
   const box=ref.current;
   if(cells.some(c=>!box.contains(c)))pick(null);
   const html=box.textContent.trim()||box.querySelector("table,img") ? sanitizeQuestionHtml(box.innerHTML) : "";
   const log=history.current;
   if(log.at(-1)===html)return;
+  // Keep a single undo point for all live updates from one slider drag.
+  if(gesture && gesture.last===log.at(-1))log.pop();
+  if(gesture)gesture.last=html;
   log.push(html);future.current=[];
   while(log.length>1&&(log.length>60||log.length*html.length>3000000))log.shift();
   change(html);
@@ -141,11 +144,11 @@ export default function Rich({label,value,change}){
    </button>
   </div>
   <div ref={ref} className="copy" contentEditable suppressContentEditableWarning role="textbox" aria-label={label}
-   aria-multiline="true" data-placeholder={"Enter "+label.toLowerCase()} onInput={sync}
+   aria-multiline="true" data-placeholder={"Enter "+label.toLowerCase()} onInput={()=>sync()}
    onClick={e=>pick(e.target.closest("td,th"),multi||e.shiftKey)} onKeyDown={keys}
    onDrop={e=>e.preventDefault()} onPaste={e=>{e.preventDefault();document.execCommand("insertText",false,e.clipboardData.getData("text/plain"));}}/>
   {dialog&&<TableDialog insert={insert} close={()=>show(false)}/>}
   {!!cells.length&&<TableTools cells={cells} multi={multi} toggle={()=>{anchor.current=cells[0];setMulti(!multi);select([cells[0]]);}}
-   close={()=>pick(null)} commit={cell=>{sync();pick(cell);}}/>}
+   commit={(cell,gesture)=>{sync(gesture);pick(cell);}}/>}
  </div>;
 }
