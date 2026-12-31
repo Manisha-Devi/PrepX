@@ -15,11 +15,11 @@ const exams=files=>[...new Set(["JKSSB JA","JKSSB Constable","JKSSB FAA",...file
 const base=(import.meta.env.VITE_API_BASE_URL||railwayOrigin).replace(/\/+$/,"")+"/api/panel/";
 export default function Panel(){
  const [token,setToken]=useState(""),[data,setData]=useState(null),[page,setPage]=useState(0),[notice,message]=useState(""),[busy,lock]=useState(false),[night,theme]=useState(false);
- const [editorTitle,setEditorTitle]=useState("");
+ const [editor,setEditor]=useState(null);
  const [bankKey,resetBank]=useState(0);
  const [decision,show]=useState(null);
  const ask=options=>new Promise(resolve=>show({...options,finish:value=>{show(null);resolve(value);}}));
- function clear(){setEditorTitle("");show(null);setToken("");setData(null);setPage(0);}
+ function clear(){setEditor(null);show(null);setToken("");setData(null);setPage(0);}
  useEffect(()=>{
   if(!token)return;
   const timer=setTimeout(()=>{clear();message("Session expired. Sign in again.");},3600000);
@@ -41,9 +41,9 @@ export default function Panel(){
  const save=async(route,body)=>{await api(route,body);await reload();message("Changes saved.");};
 
  const go=async i=>{
-  if(editorTitle){
+  if(editor){
    if(!await ask({title:"Close editor?",detail:"Unpublished edits will be lost.",accept:"Close editor"}))return;
-   setEditorTitle("");resetBank(k=>k+1);
+   setEditor(null);resetBank(k=>k+1);
   }
   setPage(i);message("");window.scrollTo(0,0);};
  const Page=[Dashboard,Aspirants,Banks,Folders][page];
@@ -52,8 +52,8 @@ export default function Panel(){
   e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));
   run(async()=>{const r=await api("login",values);await reload(r.token);setToken(r.token);});
 
- }}/>:<Frame {...{editorTitle,sections,page,go,night,theme,busy,notice}} refresh={()=>run(()=>reload())} logout={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>
- <Page key={bankKey} setEditorTitle={setEditorTitle} {...data} {...{run,api,save,message,reload,go,ask,night}}/></Frame>}
+ }}/>:<Frame {...{editor,sections,page,go,night,theme,busy,notice}} refresh={()=>run(()=>reload())} logout={()=>run(async()=>{try{await api("logout",{});}finally{clear();}})}>
+ <Page key={bankKey} setEditor={setEditor} {...data} {...{run,api,save,message,reload,go,ask,night}}/></Frame>}
  {decision&&<Decision {...decision}/>}
  </div>;
 }
@@ -92,13 +92,14 @@ export function Aspirants({ask,users,save,run}){
  {!list.length&&<p>No matching accounts.</p>}<Pager n={n} total={list.length} set={move}/></article>;
 }
 const empty=()=>({question:"",options:["","","",""],answer:0,level:0,explanation:""});
-export function Banks({ask,files,api,run,reload,message,catalog,night,setEditorTitle}){
+export function Banks({ask,files,api,run,reload,message,catalog,night,setEditor}){
  const [current,set]=useState(null),[snapshot,showVersion]=useState(null);
  const [position,moveCurrent]=useState(0),[archivePosition,moveArchive]=useState(0);
  const file=snapshot||current, i=snapshot?archivePosition:position, pick=snapshot?moveArchive:moveCurrent;
  const [details,change]=useState(null);
  const title=file?.filename||"";
- useEffect(()=>{setEditorTitle?.(title)},[title,setEditorTitle]);
+ const folder=current ? pathOf({...current,filename:current.sourceName||current.filename},catalog).join(" / ")||"Other Question Banks" : "";
+ useEffect(()=>{setEditor?.(title?{title,folder}:null)},[title,folder,setEditor]);
  const [q,search]=useState("");
  // Use the original question object as the key so drafts survive navigation and deletions.
  const [drafts,setDrafts]=useState(()=>new Map());
@@ -233,7 +234,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditorT
  <button onClick={()=>{const added=empty();begin(added,true);set({...file,questions:[...items,added]});pick(items.length);}}>Add MCQ</button>
  <button disabled={items.length===1||items.every(v=>v===original||drafts.get(v)?.added)} onClick={async()=>{if(await ask({title:"Remove question "+(i+1)+"?",detail:"The change takes effect when you publish.",accept:"Remove",danger:true})){remove();}}}>Delete MCQ</button></div>
  </fieldset>
- <details open><summary>File details</summary>
+ <details><summary>File details</summary>
  <label>Version<select aria-label="Version" value={file.version||""} onChange={e=>switchVersion(e.target.value)}>
   <option value="">Current version</option>
   {(current.versions||[]).map(v=><option key={v} value={v}>{date(Number(v.split("-")[0]))}</option>)}
@@ -243,7 +244,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditorT
   <label>File name<input required {...field("name")}/></label>
   <label>Title<input required {...field("title")}/></label>
   <label>Exams, separated by commas<input required {...field("exams")}/></label>
-  <label>Folder path · Read only<input readOnly value={pathOf({...file,filename:current.sourceName||title},catalog).join(" / ")||"Other Question Banks"}/></label>
+  <label>Folder path · Read only<input readOnly value={folder}/></label>
  </fieldset>
  <div className="pa-row">
   {!snapshot&&<button className="primary" disabled={!dirty}>Save details</button>}

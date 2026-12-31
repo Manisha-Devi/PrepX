@@ -46,6 +46,9 @@ test("admin views render activity, compact navigation, pagination and confirmati
   const shell=render(Frame,{sections:["Dashboard","Aspirants","Question Bank","Folder Management"],page:0});
   assert.equal((shell.match(/aria-current="page"/g)||[]).length,1);
   assert.match(shell,/Switch theme/);
+  const editor=render(Frame,{sections:["Dashboard","Aspirants","Question Bank","Folder Management"],page:2,
+   editor:{title:"APR 2026",folder:"Current Affairs / Jammu & Kashmir / 2026"}});
+  assert.match(editor,/Current Affairs \/ Jammu &amp; Kashmir \/ 2026[\s\S]*<h1>APR 2026<\/h1>/);
   assert.match(render(Decision,{title:"New folder",label:"Folder path"}),/Folder path/);
  }finally{await vite.close();}
 });

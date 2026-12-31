@@ -60,7 +60,7 @@ export function Login({busy,notice,submit}){
  <button className="primary" disabled={busy}>{busy?"Signing in…":"Sign in"}<I name="arrowRight"/></button>
  <small><I name="shield" size={16}/> Restricted to the account owner</small></form></section></div>;
 }
-export function Frame({editorTitle,sections,page,go,night,theme,busy,refresh,logout,notice,children}){
+export function Frame({editor,sections,page,go,night,theme,busy,refresh,logout,notice,children}){
  const icons=["grid","users","book","folder"];
  return <div className="px-frame"><aside><div className="px-brand"><BrandLogo width={112}/><span>Admin</span></div>
  <small>Workspace</small><nav>{sections.map((s,i)=><button key={s} disabled={busy} aria-label={s} aria-current={page===i?"page":undefined} onClick={()=>go(i)}><I name={icons[i]} size={20}/><span>{s}</span><b>{["Overview","Aspirants","Questions","Folders"][i]}</b></button>)}</nav>
@@ -69,7 +69,8 @@ export function Frame({editorTitle,sections,page,go,night,theme,busy,refresh,log
  <button title="Refresh data" aria-label="Refresh data" disabled={busy} onClick={refresh}><I name="refresh"/></button>
  <button title="Switch theme" aria-label="Switch theme" onClick={()=>theme(!night)}><I name={night?"sun":"moon"}/></button>
  <button disabled={busy} onClick={logout}><I name="exit"/>Sign out</button></header>
- <section className="px-work"><h1>{editorTitle||sections[page]}</h1>{!editorTitle&&<p>{["Monitor learner activity and platform usage.","Review progress and manage account access.","Create, edit and publish exam questions.","Organise subjects, chapters and exam visibility."][page]}</p>}
+ <section className="px-work">{editor&&<div className="px-folder-path" aria-label="Folder path"><I name="folder" size={16}/><span>{editor.folder}</span></div>}
+ <h1>{editor?.title||sections[page]}</h1>{!editor&&<p>{["Monitor learner activity and platform usage.","Review progress and manage account access.","Create, edit and publish exam questions.","Organise subjects, chapters and exam visibility."][page]}</p>}
  {(busy||notice)&&<div className="px-note" role="status">{busy?"Working…":notice}</div>}
  <fieldset disabled={busy}>{children}</fieldset></section></main></div>;
 }
