@@ -28,14 +28,6 @@
 .px-admin .rt-dialog .pa-row label{flex:1}
 .px-admin .rt-dialog .rt-check{display:flex;align-items:center;gap:8px}
 .px-admin .px-editor .rt-dialog .rt-check input[type=checkbox]{width:17px;min-height:17px;height:17px;accent-color:var(--accent)}
-.px-admin .rt-tools{background:var(--bg);padding:9px;border-top:1px solid var(--line);font-size:13px}
-.px-admin .rt-tools>div{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:6px}
-.px-admin .rt-tools>div:first-child{justify-content:space-between;color:var(--accent)}
-.px-admin .rt-tools button{min-height:34px;font-size:12px;padding:6px 8px}
-.px-admin .rt-tools button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
-.px-admin .rt-tools label{font-size:12px;display:flex;gap:4px;align-items:center}
-.px-admin .px-editor .rt-tools :is(input[type=number],input[type=color],select){width:68px;min-height:32px;padding:4px;margin:1px}
-.px-admin .px-editor .rt-tools input[type=color]{width:33px;height:32px}
 
 @media(max-width:540px){
  .px-admin .rich .format{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
@@ -43,3 +35,24 @@
  .px-admin .rich .format .rt-insert{grid-column:span 3}
  .px-admin .rich .rt-color{justify-self:center}
 }
+.px-admin .rt-tools{display:grid;grid-template-columns:1fr 1.35fr 1fr 1fr 32px;gap:2px;padding:5px 4px;border-top:1px solid var(--line);background:var(--soft);container-type:inline-size}
+.px-admin .rt-tools>button{min-height:36px;padding:0 2px;border:0;background:transparent;color:var(--accent);font-size:12px;gap:5px}
+.px-admin .rt-tools>button:not([aria-label=More])::after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
+.px-admin .rt-tools>button[aria-label=More]{font-size:20px}
+.px-admin .rt-tools>button[aria-expanded=true]{color:white;background:#6846d8}
+@container(max-width:290px){
+ .px-admin .rt-tools>button{font-size:11px;gap:3px}
+ .px-admin .rt-tools>button:not([aria-label=More])::after{width:4px;height:4px}
+}
+.px-admin .rt-popup{position:fixed;inset:auto;z-index:1200;margin:0;padding:6px;width:215px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--ink);box-shadow:0 8px 26px #17113930;font-size:13px;font-weight:500;line-height:1.4}
+.px-admin .rt-popup button{width:100%;padding:9px;justify-content:flex-start;gap:10px;border:0;font-size:13px;font-weight:500}
+.px-admin .rt-popup button span{display:grid;place-items:center;border-radius:7px;width:25px;height:25px;background:var(--soft);font-size:17px;color:var(--accent)}
+.px-admin .rt-popup .danger{color:var(--red);border-top:1px solid var(--line)}
+.px-admin .rt-popup .danger span{background:var(--pink);color:var(--red)}
+.px-admin .rt-style{width:270px;padding:12px}
+.px-admin .rt-style strong{color:var(--accent);font-size:14px}
+.px-admin .rt-style>div{display:flex;gap:5px;margin:8px 0}
+.px-admin .rt-style button{justify-content:center;background:var(--soft);color:var(--accent);padding:6px;min-height:34px}
+.px-admin .rt-style label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0;font-size:13px;font-weight:500}
+.px-admin .px-editor .rt-style :is(input[type=number],input[type=color],select){width:82px;min-height:32px;padding:4px;margin:0}
+.px-admin .px-editor .rt-style input[type=color]{width:40px;height:32px}

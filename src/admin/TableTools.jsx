@@ -1,4 +1,4 @@
-import React,{useState,useRef,useEffect} from "react";
+import React,{useState,useRef,useEffect,useLayoutEffect} from "react";
 import {layout,limits,merge,split,resizeColumn,restructure,toggleHeader} from "./tableEditing";
 
 export function TableDialog({insert,close}){
@@ -21,49 +21,121 @@ export function TableDialog({insert,close}){
   </form>
  </dialog>;
 }
+const groups=["Rows","Columns","Cells","Style","More"];
+
+// Use the top layer so a menu never expands the card or gets clipped by its editor.
+function useMenuPosition(bar,panel,menu,dismiss){
+ useLayoutEffect(()=>{
+  const node=panel.current,root=bar.current;
+  if(!node||!root||!menu)return;
+  const trigger=root.querySelector('[aria-expanded="true"]');
+  node.showPopover?.();
+  function place(){
+   const rect=trigger.getBoundingClientRect(),bounds=root.getBoundingClientRect();
+   const view=window.visualViewport;
+   const left=(view?.offsetLeft||0)+8,top=(view?.offsetTop||0)+8;
+   const width=(view?.width||innerWidth)-16,bottom=top+(view?.height||innerHeight)-16;
+   const above=rect.top-top-10,below=bottom-rect.bottom-10;
+   node.style.maxWidth=Math.min(width,bounds.width)+"px";
+   const up=below<node.scrollHeight+2&&above>below;
+   node.style.maxHeight=Math.max(44,up?above:below)+"px";
+   const x=rect.left+(rect.width-node.offsetWidth)/2;
+   const y=up?rect.top-node.offsetHeight-10:rect.bottom+10;
+   node.style.left=Math.max(left,bounds.left,Math.min(x,bounds.right-node.offsetWidth,left+width-node.offsetWidth))+"px";
+   node.style.top=Math.max(top,Math.min(y,bottom-node.offsetHeight))+"px";
+  }
+  function outside(e){if(!root.contains(e.target))dismiss("");}
+  function escape(e){if(e.key==="Escape"){dismiss("");trigger.focus({preventScroll:true});}}
+  place();
+  document.addEventListener("pointerdown",outside,true);
+  document.addEventListener("keydown",escape);
+  window.addEventListener("scroll",place,true);
+  window.addEventListener("resize",place);
+  window.visualViewport?.addEventListener("resize",place);
+  window.visualViewport?.addEventListener("scroll",place);
+  return ()=>{
+   if(node.isConnected)node.hidePopover?.();
+   document.removeEventListener("pointerdown",outside,true);
+   document.removeEventListener("keydown",escape);
+   window.removeEventListener("scroll",place,true);
+   window.removeEventListener("resize",place);
+   window.visualViewport?.removeEventListener("resize",place);
+   window.visualViewport?.removeEventListener("scroll",place);
+  };
+ },[menu,dismiss]);
+}
+
 export function TableTools({cells,multi,toggle,commit,close}){
- const [error,warn]=useState("");
+ const [menu,open]=useState(""),[error,warn]=useState("");
+ const bar=useRef(null),panel=useRef(null);
+ useMenuPosition(bar,panel,menu,open);
  const cell=cells[0],table=cell.closest("table");
  if(!table)return null;
  const map=layout(table);
- function run(fn){
-  try{warn("");commit(fn());}catch(e){warn(e.message);}
+ function run(fn,keep=false){
+  try{
+   warn("");
+   const next=fn();
+   if(next!==undefined)commit(next);
+   if(!keep)open("");
+  }catch(e){warn(e.message);}
  }
  function style(key,value,all=false){
   for(const x of all?map.pos.keys():cells)x.style[key]=value;
   commit(cell);
  }
- function button(name,fn,disabled=false){
-  return <button type="button" disabled={disabled} onClick={()=>run(fn)}>{name}</button>;
+ function action(icon,name,fn,disabled=false,danger=false){
+  return <button type="button" className={danger?"danger":""} disabled={disabled} onClick={()=>run(fn)}>
+   <span aria-hidden="true">{icon}</span>{name}
+  </button>;
  }
  const dimension=(label,min,max,current,apply)=><label>{label}
   <input key={label+current} type="number" min={min} max={max} defaultValue={current}
    onKeyDown={e=>{if(e.key==="Enter")e.target.blur();}}
-   onBlur={e=>{const v=e.target.valueAsNumber;if(v!==current&&v>=min&&v<=max)run(()=>apply(Math.round(v)));}}/>
+   onBlur={e=>{const v=e.target.valueAsNumber;if(v!==current&&v>=min&&v<=max)run(()=>apply(Math.round(v)),true);}}/>
  </label>;
- return <div className="rt-tools" role="group" aria-label="Table tools">
-  <div><strong>Table tools</strong><button type="button" onClick={close}>Done</button></div>
-  {!map?<small>Table layout exceeds the editable grid. Text is still editable.</small>:<>
-   <div>{["Above","Below","Delete row"].map((name,i)=><React.Fragment key={name}>{button(name==="Delete row"?name:"Row "+name.toLowerCase(),()=>restructure(table,cell,"row",[-1,1,0][i]))}</React.Fragment>)}</div>
-   <div>{["Column left","Column right","Delete column"].map((name,i)=><React.Fragment key={name}>{button(name,()=>restructure(table,cell,"col",[-1,1,0][i]))}</React.Fragment>)}</div>
-   <div><button type="button" aria-pressed={multi} onClick={toggle}>Select cells</button>
-    {button("Merge",()=>merge(table,cells),cells.length<2)}
-    {button("Split",()=>split(table,cell),cell.colSpan===1&&cell.rowSpan===1)}
-    {button("Header row",()=>toggleHeader(table,cell))}
-   </div>
-   {multi&&<small>Tap the opposite corner of the cells to merge.</small>}
-   <div>{["Left","Center","Right"].map(v=><button type="button" key={v} onClick={()=>style("textAlign",v.toLowerCase())}>{v}</button>)}</div>
-   <div>
-    <label>Cell colour<input type="color" defaultValue="#e9e4ff" onChange={e=>style("backgroundColor",e.target.value)}/></label>
-    <label>Border<input type="color" defaultValue="#a7b2c8" onChange={e=>style("borderColor",e.target.value,true)}/></label>
-    <select aria-label="Border thickness" defaultValue="1" onChange={e=>style("borderWidth",e.target.value+"px",true)}>
-     {[0,1,2,3,4].map(n=><option key={n} value={n}>{n?n+" px":"None"}</option>)}
-    </select>
-   </div>
-   <div>{dimension("Width",50,500,cell.offsetWidth,n=>{resizeColumn(table,cell,n);return cell;})}
-    {dimension("Height",25,300,cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";return cell;})}</div>
-  </>}
-  {error&&<small role="alert">{error}</small>}
-  <button type="button" className="danger" onClick={()=>{if(window.confirm("Delete this table?")){table.remove();commit(null);}}}>Delete table</button>
+ return <div className="rt-tools" ref={bar} role="group" aria-label="Table tools">
+  {groups.map(name=><button type="button" key={name} aria-label={name} aria-expanded={name===menu}
+    onClick={()=>{warn("");open(menu===name?"":name);}}>
+   {name==="More"?"⋮":name}
+  </button>)}
+  {menu&&<div key={menu} ref={panel} popover="manual" className={"rt-popup"+(menu==="Style"?" rt-style":"")} role="group" aria-label={menu+" tools"}>
+   {!map&&menu!=="More"?<small>Table exceeds the editable grid. Text is still editable.</small>:<>
+    {menu==="Rows"&&<>
+     {action("↑","Insert row above",()=>restructure(table,cell,"row",-1))}
+     {action("↓","Insert row below",()=>restructure(table,cell,"row",1))}
+     {action("−","Delete row",()=>restructure(table,cell,"row",0),false,true)}
+    </>}
+    {menu==="Columns"&&<>
+     {action("←","Insert column left",()=>restructure(table,cell,"col",-1))}
+     {action("→","Insert column right",()=>restructure(table,cell,"col",1))}
+     {action("−","Delete column",()=>restructure(table,cell,"col",0),false,true)}
+    </>}
+    {menu==="Cells"&&<>
+     {action("▦",multi?"Stop selecting":"Select cells",toggle)}
+     {action("⊞","Merge cells",()=>merge(table,cells),cells.length<2)}
+     {action("⊟","Split cell",()=>split(table,cell),cell.colSpan===1&&cell.rowSpan===1)}
+     {action("⌫","Clear cell text",()=>{for(const x of cells)x.replaceChildren(document.createElement("br"));return cell;},false,true)}
+    </>}
+    {menu==="Style"&&<>
+     <strong>Cell styling</strong>
+     <div>{["Left","Center","Right"].map(v=><button type="button" key={v} onClick={()=>style("textAlign",v.toLowerCase())}>{v}</button>)}</div>
+     <label>Cell colour<input type="color" defaultValue="#e9e4ff" onChange={e=>style("backgroundColor",e.target.value)}/></label>
+     <label>Border colour<input type="color" defaultValue="#a7b2c8" onChange={e=>style("borderColor",e.target.value,true)}/></label>
+     <label>Border size<select defaultValue={parseInt(cell.style.borderWidth||"1",10)} onChange={e=>style("borderWidth",e.target.value+"px",true)}>
+      {[0,1,2,3,4].map(n=><option key={n} value={n}>{n?n+" px":"None"}</option>)}
+     </select></label>
+     {dimension("Column width",50,500,cell.offsetWidth,n=>{resizeColumn(table,cell,n);return cell;})}
+     {dimension("Row height",25,300,cell.parentElement.offsetHeight,n=>{cell.parentElement.style.height=n+"px";return cell;})}
+     <button type="button" onClick={()=>open("")}>Done</button>
+    </>}
+    {menu==="More"&&<>
+     {action("▤","Toggle header row",()=>toggleHeader(table,cell),!map)}
+     {action("✓","Done editing",close)}
+     {action("×","Delete table",()=>{if(window.confirm("Delete this table?")){table.remove();return null;}},false,true)}
+    </>}
+   </>}
+   {error&&<small role="alert">{error}</small>}
+  </div>}
  </div>;
 }

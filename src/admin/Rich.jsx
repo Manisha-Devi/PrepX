@@ -40,6 +40,19 @@ export default function Rich({label,value,change}){
   document.addEventListener("selectionchange",track);
   return ()=>document.removeEventListener("selectionchange",track);
  },[]);
+ // A dismissed popup can leave focus on the document. Also handle taps outside
+ // the editor so only the cell being edited keeps its toolbar.
+ useEffect(()=>{
+  if(!cells.length)return;
+  const root=ref.current.closest(".rich");
+  const outside=e=>{
+   if(!root.contains(e.target)){
+    anchor.current=null;setMulti(false);select([]);
+   }
+  };
+  document.addEventListener("click",outside,true);
+  return ()=>document.removeEventListener("click",outside,true);
+ },[cells.length]);
  useEffect(()=>{
   cells.forEach(x=>x.classList.add("rt-selected"));
   return ()=>cells.forEach(x=>x.classList.remove("rt-selected"));

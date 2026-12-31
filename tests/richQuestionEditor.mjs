@@ -11,9 +11,11 @@ const vite=await createServer({configFile:false,server:{host:"127.0.0.1",port:0}
    if(req.url!=="/rich-test")return next();
    res.setHeader("Content-Type","text/html");
    res.end(await server.transformIndexHtml("/rich-test.html",`<!doctype html>
-    <meta name="viewport" content="width=device-width"><div id="root"></div>
+    <meta name="viewport" content="width=device-width"><div class="px-admin"><div class="px-editor"><div id="root"></div><div id="options">Answers</div></div></div>
     <script type="module">
      import React from "react";
+     import "/src/admin/panel.css";
+     import "/src/components/questionTables.css";
      import {createRoot} from "react-dom/client";
      import Rich from "/src/admin/Rich.jsx";
      createRoot(document.querySelector("#root")).render(React.createElement(Rich,{
@@ -41,20 +43,43 @@ try{
  await page.keyboard.press("Tab");
  await page.keyboard.type("River");
  assert.equal(await box.locator("th").last().innerText(),"River");
- await click("Row below");await click("Delete row");
- await click("Column right");await click("Delete column");
+ const tool=async(group,action)=>{await click(group);await click(action);};
+ const tools=page.locator(".rt-tools");
+ assert.ok((await tools.boundingBox()).height<=54);
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:750});
+  const before=await page.locator("#options").boundingBox();
+  for(const name of ["Rows","Columns","Cells","Style","More"]){
+   await click(name);
+   const popup=await page.locator(".rt-popup").boundingBox();
+   assert.ok(popup.x>=0&&popup.x+popup.width<=width+1);
+   assert.equal((await page.locator("#options").boundingBox()).y,before.y);
+   await page.keyboard.press("Escape");
+   assert.equal(await page.locator(".rt-popup").count(),0);
+  }
+ }
+ await tool("Rows","Insert row below");await tool("Rows","Delete row");
+ await tool("Columns","Insert column right");await tool("Columns","Delete column");
  const cells=box.locator("td");
- await cells.first().click();await click("Select cells");await cells.last().click();
- await click("Merge");
+ await cells.first().click();await tool("Cells","Select cells");await cells.last().click();
+ await tool("Cells","Merge cells");
  assert.equal(await cells.count(),1);
- await click("Split");
+ await tool("Cells","Split cell");
  assert.equal(await cells.count(),4);
- await click("Center");
+ await tool("Style","Center");await click("Done");
  const saved=await page.evaluate(()=>window.draft);
  assert.match(saved,/text-align: center/);
  assert.doesNotMatch(saved,/rt-selected|contenteditable/);
  await click("Undo");await click("Redo");
  assert.equal(await page.evaluate(()=>window.draft),saved);
+ await box.locator("th").first().tap();
+ await tool("Cells","Clear cell text");
+ assert.equal((await box.locator("th").first().innerText()).trim(),"");
+ await click("Undo");
+ assert.equal(await box.locator("th").first().innerText(),"City");
+ await box.locator("td").first().click();
+ await tool("More","Done editing");
+ assert.equal(await tools.count(),0);
 }finally{
  await browser?.close();
  await vite.close();
