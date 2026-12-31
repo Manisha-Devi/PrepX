@@ -57,9 +57,9 @@
 .px-admin .px-editor .rt-popup :is(input[type=color],select){width:82px;min-height:32px;padding:4px;margin:0}
 .px-admin .px-editor .rt-style input[type=color]{width:40px;height:32px}
 
-.px-admin .rt-more{width:286px;padding:10px 12px 6px;border-radius:16px}
-.px-admin .rt-more label.rt-dimension{display:grid;grid-template-columns:1fr auto;gap:0;margin:0;font-weight:600}
-.px-admin .rt-dimension span+span{background:var(--soft);color:var(--accent);border-radius:7px;padding:3px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.px-admin .rt-more{box-sizing:border-box;width:143px;padding:9px 6px 4px;border-radius:12px}
+.px-admin .rt-more label.rt-dimension{display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 3px;margin:0;font-size:11px;font-weight:600}
+.px-admin .rt-dimension span+span{background:var(--soft);color:var(--accent);border-radius:6px;padding:3px 4px;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .px-admin .px-editor .rt-more input[type=range]{
  grid-column:1/-1;width:100%;min-width:0;height:38px;min-height:0;margin:0;padding:0;border:0;
  background:none;box-shadow:none;appearance:none;touch-action:pan-y;accent-color:var(--accent);
@@ -69,4 +69,5 @@
 .px-admin .rt-more input::-moz-range-track{height:6px;border-radius:6px;background:var(--rail)}
 .px-admin .rt-more input::-webkit-slider-thumb{appearance:none;width:19px;height:19px;margin-top:-6.5px;border-radius:50%;background:var(--accent);border:3px solid var(--paper);box-shadow:0 0 0 2px var(--soft),0 2px 5px #32296a42}
 .px-admin .rt-more input::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:var(--accent);border:3px solid var(--paper);box-shadow:0 0 0 2px var(--soft)}
-.px-admin .rt-more button{padding:8px 3px;min-height:42px}
+.px-admin .rt-more button{padding:6px 0;min-height:42px;gap:4px;font-size:11px;text-align:left}
+.px-admin .rt-more button span{flex:0 0 19px;height:21px;font-size:14px}
