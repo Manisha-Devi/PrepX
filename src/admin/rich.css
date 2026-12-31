@@ -1,0 +1,45 @@
+.px-admin .rich{background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden;color:var(--ink)}
+.px-admin .rich:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--soft)}
+.px-admin .format{display:flex;align-items:center;justify-content:space-evenly;background:var(--bg);padding:3px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.px-admin .format button{background:none;flex:1;min-width:27px;min-height:34px;max-width:42px;border:0;font:500 16px Arial;padding:0;border-radius:6px;color:var(--ink)}
+.px-admin .format button i{font:italic bold 19px Georgia}
+.px-admin .format button u{text-underline-offset:3px}
+.px-admin .format button span{font:16px Georgia}
+.px-admin .format button:hover,.px-admin .format button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.px-admin .format button[title=Highlight] svg{border-bottom:3px solid #f5cb42;height:19px}
+.px-admin .copy{padding:10px 12px;min-height:68px;outline:0;line-height:1.55;font-size:16px;font-weight:400;overflow-wrap:anywhere}
+.px-admin .explanation .copy{font-size:15px;min-height:105px}
+.px-admin .copy:empty:before{content:attr(data-placeholder);color:var(--muted)}
+.px-admin .question-card :is(ul,ol){padding-left:21px;margin:6px 0;list-style:revert}
+.px-admin .question-card li{margin:3px 0}
+.px-admin .px-card-view .question-card i{all:revert;font-style:italic}
+.px-admin .px-card-view .question-card .format i{font:italic bold 18px Georgia}
+.px-admin .px-editor .px-card-view{touch-action:manipulation}
+.px-admin .rich .format{gap:2px;justify-content:flex-start;padding:5px}
+.px-admin .rich .format .rt-insert{flex:0 0 76px;max-width:none;font-size:13px;color:var(--accent);background:var(--soft);gap:5px}
+.px-admin .rich .rt-color{position:relative;width:30px;height:32px;text-align:center;line-height:30px;font-weight:bold;text-decoration:underline 3px #8151de}
+.px-admin .px-editor .rich .rt-color input[type=color]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.px-admin .rich .copy{overflow:auto;max-height:55vh;white-space:pre-wrap;overscroll-behavior-x:contain}
+.px-admin .rich .copy p{margin:0;color:inherit;font:inherit}
+.px-admin .rich .rt-selected{outline:2px solid var(--accent);outline-offset:-2px}
+.px-admin .rt-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.px-admin .rt-grid button{min-height:26px;padding:0;border-radius:4px}
+.px-admin .rt-grid button.filled{background:var(--soft);border-color:var(--accent)}
+.px-admin .rt-dialog .pa-row label{flex:1}
+.px-admin .rt-dialog .rt-check{display:flex;align-items:center;gap:8px}
+.px-admin .px-editor .rt-dialog .rt-check input[type=checkbox]{width:17px;min-height:17px;height:17px;accent-color:var(--accent)}
+.px-admin .rt-tools{background:var(--bg);padding:9px;border-top:1px solid var(--line);font-size:13px}
+.px-admin .rt-tools>div{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:6px}
+.px-admin .rt-tools>div:first-child{justify-content:space-between;color:var(--accent)}
+.px-admin .rt-tools button{min-height:34px;font-size:12px;padding:6px 8px}
+.px-admin .rt-tools button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.px-admin .rt-tools label{font-size:12px;display:flex;gap:4px;align-items:center}
+.px-admin .px-editor .rt-tools :is(input[type=number],input[type=color],select){width:68px;min-height:32px;padding:4px;margin:1px}
+.px-admin .px-editor .rt-tools input[type=color]{width:33px;height:32px}
+
+@media(max-width:540px){
+ .px-admin .rich .format{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+ .px-admin .rich .format button{max-width:none;min-width:0;min-height:36px}
+ .px-admin .rich .format .rt-insert{grid-column:span 3}
+ .px-admin .rich .rt-color{justify-self:center}
+}

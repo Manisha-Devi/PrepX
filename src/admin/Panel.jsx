@@ -6,6 +6,7 @@ import {railwayOrigin} from "../apiOrigin.js";
 const QuestionCard=React.lazy(()=>import("../components/QuestionCard"));
 import "../styles/ResultPage.css";
 import "./panel.css";
+import Rich,{hasContent} from "./Rich";
 
 const sections=["Dashboard","Aspirants","Question Bank","Folder Management"];
 const date=t=>new Date(t).toLocaleString("en-IN");
@@ -108,7 +109,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditor}
  const start=React.useRef(null);
  const beginSwipe=e=>{
   const t=e.touches[0];
-  start.current=e.touches.length===1 && !e.target.closest("input,textarea:focus,select,button,a,.katex-display")
+  start.current=e.touches.length===1 && !e.target.closest("input,textarea:focus,select,button,a,.katex-display,.rich,table,.px-table-scroll")
    ? {x:t.clientX,y:t.clientY} : null;
  };
  const endSwipe=e=>{
@@ -136,7 +137,10 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditor}
  };
  const items=file?.questions||[],original=items[i],m=file?.metadata||{};
  const draft=drafts.get(original),item=draft?.value??original;
- const update=change=>setDrafts(prev=>new Map(prev).set(original,{...draft,value:{...item,...change}}));
+ const update=change=>setDrafts(prev=>{
+  const entry=prev.get(original);
+  return entry?new Map(prev).set(original,{...entry,value:{...entry.value,...change}}):prev;
+ });
  const remove=()=>{
   finish();
   set({...file,questions:items.filter((_,n)=>i!==n)});
@@ -205,14 +209,14 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditor}
  <div className={"px-card-view result-page"+(night?" dark-mode":"")}
   onTouchStart={beginSwipe} onTouchCancel={()=>{start.current=null;}} onTouchEnd={endSwipe}>
   <React.Suspense fallback={<p>Loading question…</p>}>
-  <QuestionCard key={i} question={item} index={i}
+  <QuestionCard key={i+":"+items.length} question={item} index={i}
    bookmarkControl={!file.version && (draft ? <>
     <button onClick={cancel}>Cancel</button>
-    <button className="px-save" disabled={!item.question.trim()||item.options.some(v=>!v.trim())} onClick={saveQuestion}>Save</button>
+    <button className="px-save" disabled={!hasContent(item.question)||item.options.some(v=>!v.trim())} onClick={saveQuestion}>Save</button>
    </> : <button onClick={()=>begin(original)}>Edit</button>)}
    editor={draft && {
     prompt:<>
-     <textarea rows={1} aria-label="Question" placeholder="Question" value={item.question} onChange={e=>update({question:e.target.value})}/>
+     <Rich label="Question" value={item.question} change={question=>update({question})}/>
      {duplicate>=0&&<small role="alert">Duplicate of question {duplicate+1}</small>}
     </>,
     option:(value,n)=><textarea rows={1} aria-label={"Option "+(n+1)} placeholder={"Option "+(n+1)} value={value}
@@ -223,7 +227,7 @@ export function Banks({ask,files,api,run,reload,message,catalog,night,setEditor}
  <div className="pa-row"><button disabled={item.options.length>=6} onClick={()=>update({options:[...item.options,""]})}>Add option</button><button disabled={item.options.length<=2} onClick={()=>update({options:item.options.slice(0,-1),answer:Math.min(item.answer,item.options.length-2)})}>Remove last</button>
  <select aria-label="Difficulty" value={item.level} onChange={e=>update({level:+e.target.value})}>{["Easy","Medium","Hard"].map((v,n)=><option key={v} value={n}>{v}</option>)}</select></div>
     </>,
-    explanation:<textarea rows={2} aria-label="Explanation" placeholder="Add explanation" value={item.explanation||""} onChange={e=>update({explanation:e.target.value})}/>
+    explanation:<Rich label="Explanation" value={item.explanation||""} change={explanation=>update({explanation})}/>
    }}/>
  </React.Suspense>
  </div>

@@ -1,0 +1,16 @@
+.px-table-scroll {
+ display:block; max-width:100%; overflow-x:auto; overscroll-behavior-x:contain;
+ margin:10px 0; touch-action:manipulation;
+}
+:is(.px-table-scroll,.px-admin .rich .copy) table {
+ width:100%; border-collapse:collapse; table-layout:auto;
+ font-size:14px; line-height:1.5; white-space:normal; color:inherit;
+}
+.px-admin .rich .copy table {margin:10px 0}
+:is(.px-table-scroll,.px-admin .rich .copy) :is(th,td) {
+ min-width:78px; height:36px; padding:8px; border:1px solid #c9cfe0;
+ text-align:left; vertical-align:middle; overflow-wrap:anywhere;
+}
+:is(.px-table-scroll,.px-admin .rich .copy) th {
+ background:var(--soft,#ede9ff);color:var(--accent,#5537af);font-weight:700;
+}

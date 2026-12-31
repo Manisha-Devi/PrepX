@@ -125,7 +125,7 @@
   text-align: left !important;
 }
 
-.explanation-content * {
+.explanation-content *:not(table, table *) {
   text-align: left !important;
 }
 
@@ -306,7 +306,7 @@
   text-align: left !important;
 }
 
-.q-text * {
+.q-text *:not(table, table *) {
   text-align: left !important;
 }
 

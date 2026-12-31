@@ -1385,7 +1385,7 @@
   text-align: left !important;
 }
 
-.question-text * {
+.question-text *:not(table, table *, .rich, .rich *) {
   text-align: left !important;
 }
 
@@ -1558,7 +1558,7 @@
   text-align: left !important;
 }
 
-.explanation-text * {
+.explanation-text *:not(table, table *, .rich, .rich *) {
   text-align: left !important;
 }
 

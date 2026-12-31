@@ -11,6 +11,7 @@ const QuestionMarkup=React.memo(function QuestionMarkup({text,injectImageSources
     // Process the text with image sources first
     const processedText = injectImageSources(text);
 
+    if (/<table\b/i.test(processedText)) return <SafeQuestionSpan text={processedText} />;
     // Split by $ for inline math and $$ for display math
     const parts = [];
     let currentText = processedText;

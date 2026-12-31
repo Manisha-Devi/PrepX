@@ -8,6 +8,7 @@ const QuestionMarkup=React.memo(function QuestionMarkup({text,injectImageSources
 
     const parts = [];
     let currentText = injectImageSources ? injectImageSources(String(text)) : String(text);
+    if (/<table\b/i.test(currentText)) return <SafeQuestionSpan text={currentText} />;
     let key = 0;
 
     // Process display math ($$...$$) first
